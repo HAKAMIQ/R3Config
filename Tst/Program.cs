@@ -69,7 +69,7 @@ internal static partial class Program
                 WikiNotesParserT.RunCases(runner, args.Length == 2 ? args[1] : null);
                 return;
             }
-            if (args.Length == 1 && NoteCases.TryRunFlag(runner, args[0]))
+            if (NoteCases.TryRun(runner, args))
             {
                 return;
             }

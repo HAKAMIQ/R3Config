@@ -3,6 +3,7 @@ param(
     [string]$Runtime = 'win-x64',
     [string]$Version = '0.1.1',
     [string]$Rpcs3Path,
+    [string]$WikiXml,
     [string]$SigningCertificateThumbprint = $env:R3CONFIG_SIGNING_CERT_THUMBPRINT,
     [string]$TimestampServer = 'http://timestamp.digicert.com',
     [string]$SignToolPath
@@ -209,26 +210,34 @@ foreach ($lockFile in $preservedLockFiles) {
 Assert-ChildPath -Parent $artifactsDir -Child $publishDir
 Assert-ChildPath -Parent $artifactsDir -Child $zipPath
 
-if (Test-Path -LiteralPath $publishDir) {
-    Remove-Item -LiteralPath $publishDir -Recurse -Force
-}
-if (Test-Path -LiteralPath $zipPath) {
-    Remove-Item -LiteralPath $zipPath -Force
-}
-if (Test-Path -LiteralPath $zipHashPath) {
-    Remove-Item -LiteralPath $zipHashPath -Force
-}
-
-New-Item -ItemType Directory -Path $publishDir -Force | Out-Null
-
 Push-Location $repoRoot
 try {
+    # Final publishing requires the canonical Wiki parity gate: -WikiXml or
+    # R3_WIKI_XML must name the pinned snapshot, or RelTest stops here.
+    $releaseTestArguments = @(
+        '-Configuration', $Configuration,
+        '-Rpcs3Path', $resolvedRpcs3Path,
+        '-RequireWikiParity'
+    )
+    if (-not [string]::IsNullOrWhiteSpace($WikiXml)) {
+        $releaseTestArguments += @('-WikiXml', $WikiXml)
+    }
     Invoke-R3PowerShellFile `
         -ScriptPath (Join-Path $scriptRoot 'RelTest.ps1') `
-        -Arguments @(
-            '-Configuration', $Configuration,
-            '-Rpcs3Path', $resolvedRpcs3Path
-        )
+        -Arguments $releaseTestArguments
+
+    # The previous package is replaced only after RelTest (and its Wiki
+    # parity gate) passed, so a blocked or failed run leaves it in place.
+    if (Test-Path -LiteralPath $publishDir) {
+        Remove-Item -LiteralPath $publishDir -Recurse -Force
+    }
+    if (Test-Path -LiteralPath $zipPath) {
+        Remove-Item -LiteralPath $zipPath -Force
+    }
+    if (Test-Path -LiteralPath $zipHashPath) {
+        Remove-Item -LiteralPath $zipHashPath -Force
+    }
+    New-Item -ItemType Directory -Path $publishDir -Force | Out-Null
 
     Invoke-R3DotNet -RepositoryRoot $repoRoot -Arguments @('restore', '.\App\R3App.csproj', '-r', $Runtime)
 
@@ -308,6 +317,9 @@ try {
         }
     Set-Content -LiteralPath $manifestPath -Value $manifestLines -Encoding ascii
 
+    # RelTest built R3Test in this configuration; PortChk uses it for the
+    # release privacy scan.
+    $privacyScanner = Join-Path $repoRoot ("Tst\bin\$Configuration\net8.0-windows\R3Test.exe")
     if ($signingEnabled) {
         New-DetachedManifestSignature `
             -ManifestPath $manifestPath `
@@ -316,12 +328,12 @@ try {
 
         Invoke-R3PowerShellFile `
             -ScriptPath (Join-Path $scriptRoot 'PortChk.ps1') `
-            -Arguments @('-Path', $publishDir, '-Version', $Version, '-ExpectedSignerThumbprint', $normalizedSigningThumbprint)
+            -Arguments @('-Path', $publishDir, '-Version', $Version, '-ExpectedSignerThumbprint', $normalizedSigningThumbprint, '-PrivacyScanner', $privacyScanner)
     }
     else {
         Invoke-R3PowerShellFile `
             -ScriptPath (Join-Path $scriptRoot 'PortChk.ps1') `
-            -Arguments @('-Path', $publishDir, '-Version', $Version)
+            -Arguments @('-Path', $publishDir, '-Version', $Version, '-PrivacyScanner', $privacyScanner)
     }
     Compress-Archive -Path (Join-Path $publishDir '*') -DestinationPath $zipPath -Force
     $zipHash = Get-Sha256Hex -LiteralPath $zipPath

@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$Path,
     [string]$Version = '0.1.1',
-    [string]$ExpectedSignerThumbprint
+    [string]$ExpectedSignerThumbprint,
+    [string]$PrivacyScanner
 )
 
 function Get-NormalizedThumbprint {
@@ -246,6 +247,21 @@ foreach ($releaseFile in Get-ChildItem -LiteralPath $releasePath -Recurse -File 
             throw "Release file contains a developer absolute path marker '$marker': $($releaseFile.FullName)"
         }
     }
+}
+
+# RELEASE_PRIVACY_GATE: R3Test reads the single-file bundle, PE metadata,
+# embedded and external portable PDBs, SourceLink, CallerFilePath literals
+# and nested ZIP entries with System.Reflection.Metadata and
+# System.IO.Compression; a text search alone cannot see compressed PDBs.
+if ([string]::IsNullOrWhiteSpace($PrivacyScanner)) {
+    $PrivacyScanner = Join-Path $PSScriptRoot '..\Tst\bin\Release\net8.0-windows\R3Test.exe'
+}
+if (-not (Test-Path -LiteralPath $PrivacyScanner -PathType Leaf)) {
+    throw "RELEASE_PRIVACY_GATE: BLOCKED - R3Test.exe was not found; build Tst/R3Test.csproj (RelTest does) or pass -PrivacyScanner."
+}
+& $PrivacyScanner '--release-privacy' $releasePath
+if ($LASTEXITCODE -ne 0) {
+    throw "RELEASE_PRIVACY_GATE: FAIL - exit code $LASTEXITCODE for $releasePath"
 }
 
 $publishedJsonLanguage = Get-ChildItem -LiteralPath (Join-Path $releasePath 'Lang') -File -Force -ErrorAction SilentlyContinue |

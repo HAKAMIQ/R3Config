@@ -6,6 +6,18 @@ namespace R3Config.Tests;
 // delegates here so the entry point stays under its size gate.
 internal static class NoteCases
 {
+    // Entry from Program.cs: the focused flags below, plus the release
+    // privacy gate (--release-privacy <release directory>) that PortChk runs.
+    public static bool TryRun(TestRunner runner, string[] args)
+    {
+        if (args.Length == 2 && args[0].Equals("--release-privacy", StringComparison.OrdinalIgnoreCase))
+        {
+            runner.RunCase(nameof(ReleasePrivacyScanner), () => ReleasePrivacyScanner.RunGate(args[1]));
+            return true;
+        }
+        return args.Length == 1 && TryRunFlag(runner, args[0]);
+    }
+
     public static bool TryRunFlag(TestRunner runner, string flag)
     {
         switch (flag.ToLowerInvariant())
@@ -31,6 +43,9 @@ internal static class NoteCases
             case "--wiki-range-only":
                 runner.RunCase(nameof(WikiRangeGuidanceT), WikiRangeGuidanceT.Run);
                 return true;
+            case "--privacy-gates-only":
+                runner.RunCase(nameof(ReleasePrivacyT), ReleasePrivacyT.Run);
+                return true;
             case "--sync-bounds-only":
                 runner.RunCase(nameof(SyncBoundsT), SyncBoundsT.Run);
                 return true;
@@ -49,5 +64,6 @@ internal static class NoteCases
         runner.RunCase(nameof(NoteRevealT), NoteRevealT.Run);
         runner.RunCase(nameof(NoteBidiT), NoteBidiT.Run);
         runner.RunCase(nameof(WikiRangeGuidanceT), WikiRangeGuidanceT.Run);
+        runner.RunCase(nameof(ReleasePrivacyT), ReleasePrivacyT.Run);
     }
 }

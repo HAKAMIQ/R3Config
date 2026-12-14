@@ -6,6 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $toolchain = Join-Path $PSScriptRoot 'R3Toolchain.ps1'
 . $toolchain
+. (Join-Path $PSScriptRoot 'R3Gates.ps1')
 
 if ([string]::IsNullOrWhiteSpace($Path)) {
     $Path = Join-Path $PSScriptRoot '..'
@@ -454,14 +455,11 @@ function Test-SourceTree {
         }
     }
 
-    $sourceExtensions = @('.cs', '.xaml', '.csproj', '.slnx', '.ps1', '.cmd', '.md', '.json', '.yml', '.yaml')
     Test-TextEncodingContracts -Files @($allFiles)
-    foreach ($file in $allFiles | Where-Object { $sourceExtensions -contains $_.Extension.ToLowerInvariant() }) {
-        $text = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction SilentlyContinue
-        if ($text -match '[A-Za-z]:\\Users\\' -or $text -match '[A-Za-z]:\\source\\') {
-            throw "Hardcoded local path found in: $($file.FullName)"
-        }
-    }
+    # LOCAL_PATH_LEAKAGE_GATE (Script/R3Gates.ps1): developer paths, local
+    # user names, evidence and agent paths, and personal e-mail addresses in
+    # every text file of the tracked set or the source package.
+    Test-R3LocalPathLeakage -RootPath $root -Files @($allFiles)
 }
 
 function Test-ZipEntryNames {

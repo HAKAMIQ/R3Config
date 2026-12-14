@@ -84,7 +84,7 @@
   {
    "subsystem": "Compatibility API concepts (compat list status)",
    "disposition": "REFERENCE_ONLY",
-   "note": "local capture exists under R3Config-Evidence/RPCS3-Compatibility; not integrated (Domain 5 uses Wiki RPCN + build catalog)"
+   "note": "a local capture of AniLeo/rpcs3-compatibility is kept outside the repository; not integrated (Domain 5 uses Wiki RPCN + build catalog)"
   },
   {
    "subsystem": "GitHub / CI concepts (builds, PRs)",

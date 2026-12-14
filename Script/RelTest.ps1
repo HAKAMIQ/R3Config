@@ -4,7 +4,8 @@ param(
     [string]$WikiXml,
     [string]$WikiEvidenceXml,
     [string]$OfficialPatch,
-    [switch]$LaunchApp
+    [switch]$LaunchApp,
+    [switch]$RequireWikiParity
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,6 +14,7 @@ $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = (Resolve-Path (Join-Path $scriptRoot '..')).Path
 $toolchain = Join-Path $scriptRoot 'R3Toolchain.ps1'
 . $toolchain
+. (Join-Path $scriptRoot 'R3Gates.ps1')
 
 Assert-R3DotNetSdk -RepositoryRoot $repoRoot | Out-Null
 
@@ -23,10 +25,17 @@ try {
     # Production canonical Wiki source, chosen explicitly by the project owner
     # (previously June 2026 was the intended baseline). Keep in sync with
     # WikiSvc.CanonicalSnapshot*; the identity is re-verified by --wiki-verify.
-    $productionWikiXml = 'F:\Downloaded-Websites\rpcs3\Wiki-Snapshots\Candidate\RPCS3+Wiki-20260920160231.xml'
+    # It is never looked up at a fixed path: -WikiXml wins, then R3_WIKI_XML.
+    $productionWikiName = 'RPCS3+Wiki-20260920160231.xml'
     $productionWikiSha256 = '7977CA26176E12DD167241CDE77D68E6CC64CE24CB39C2682FD5E686CA7936C5'
-    if ([string]::IsNullOrWhiteSpace($WikiXml) -and (Test-Path -LiteralPath $productionWikiXml)) {
-        $WikiXml = $productionWikiXml
+    $wikiSource = Resolve-R3WikiXmlSource -ExplicitPath $WikiXml
+    if ($null -ne $wikiSource) {
+        # Fail before the build when the named file is not the pinned snapshot.
+        Assert-R3WikiXmlIdentity -Source $wikiSource -ExpectedSha256 $productionWikiSha256 -ExpectedName $productionWikiName
+    }
+    elseif ($RequireWikiParity) {
+        throw ('WIKI_CANONICAL_PARITY_GATE: BLOCKED - final publishing requires the production canonical source ' +
+            "$productionWikiName; pass -WikiXml or set R3_WIKI_XML.")
     }
     $verificationProject = '.\Tst\R3Test.csproj'
     Invoke-R3DotNet -RepositoryRoot $repoRoot -Arguments @('restore', $verificationProject)
@@ -45,34 +54,18 @@ try {
     }
     Invoke-R3Executable -LiteralPath $testExe -Arguments $testArguments -WorkingDirectory $repoRoot
 
-    if (-not [string]::IsNullOrWhiteSpace($WikiXml)) {
-        $wikiSnapshot = (Resolve-Path -LiteralPath $WikiXml).Path
-        $sha256 = [System.Security.Cryptography.SHA256]::Create()
-        try {
-            $wikiStream = [System.IO.File]::OpenRead($wikiSnapshot)
-            try {
-                $wikiHash = [System.BitConverter]::ToString(
-                    $sha256.ComputeHash($wikiStream)).Replace('-', '')
-            }
-            finally {
-                $wikiStream.Dispose()
-            }
-        }
-        finally {
-            $sha256.Dispose()
-        }
-        if ($wikiHash -ne $productionWikiSha256) {
-            throw "WIKI_CANONICAL_PARITY_GATE: $wikiSnapshot has SHA-256 $wikiHash; the production canonical source is RPCS3+Wiki-20260920160231.xml / $productionWikiSha256."
-        }
+    if ($null -ne $wikiSource) {
+        # Re-checked here so the file cannot change between the two steps.
+        Assert-R3WikiXmlIdentity -Source $wikiSource -ExpectedSha256 $productionWikiSha256 -ExpectedName $productionWikiName
         Invoke-R3Executable `
             -LiteralPath $testExe `
-            -Arguments @('--wiki-verify', $wikiSnapshot) `
+            -Arguments @('--wiki-verify', $wikiSource.Path) `
             -WorkingDirectory $repoRoot
-        Write-Host 'WIKI_CANONICAL_PARITY_GATE: PASS - pinned production September snapshot matched the shipped cat.json and wiki-notes.json exactly.'
+        Write-Host "WIKI_CANONICAL_PARITY_GATE: PASS - pinned production September snapshot (from $($wikiSource.Origin)) matched the shipped cat.json and wiki-notes.json exactly."
     }
     else {
         Write-Host ('WIKI_CANONICAL_PARITY_GATE: BLOCKED/SKIPPED - the production canonical source ' +
-            'RPCS3+Wiki-20260920160231.xml was not found at the default path and no -WikiXml was supplied; ' +
+            "$productionWikiName was not supplied (no -WikiXml and no R3_WIKI_XML); " +
             'a different snapshot is not a substitute.')
         $blockedGates.Add('WIKI_CANONICAL_PARITY_GATE')
     }

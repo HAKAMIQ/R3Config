@@ -2,7 +2,7 @@
 
 Reference: `Downloads/discord-bot-master.zip` (RPCS3 compatibility bot, 409 files, read-only, extracted outside the repo).
 Baseline: the current R3Config working tree (Domain 5: `RuntimeContext`, `Rpcs3LogParser`/`LogRules`/`DiagnosticEngine`, `diagnostics-kb.json`, `rpcs3-builds.json`, `rpcn-evidence.json`).
-Corroboration sources used: 37 real RPCS3 logs from 13 local GitHub issues (608 MB decompressed), the full RPCS3 source tree (`R3Config-Evidence/RPCS3-Source-Full`), the canonical Sept-2026 Wiki XML. No network.
+Corroboration sources used: 37 real RPCS3 logs from 13 local GitHub issues (608 MB decompressed), the full RPCS3 source tree (a local RPCS3/rpcs3 checkout kept outside the repository), the canonical Sept-2026 Wiki XML. No network.
 
 ## Licence constraint
 

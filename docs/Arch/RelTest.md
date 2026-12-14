@@ -56,9 +56,11 @@ parity الحالية: 8542 سيريالًا و7794 إعدادًا و0 فروق.
 
 `RelTest` يفصل المسارين:
 
-- `-WikiXml <path>` يشغل `R3Test.exe --wiki-verify <path>`. إن لم يمرر يستخدم
-  `RelTest.ps1` تلقائيًا مصدر الإنتاج المثبت
-  `F:\Downloaded-Websites\rpcs3\Wiki-Snapshots\Candidate\RPCS3+Wiki-20260920160231.xml` بعد التحقق من SHA-256.
+- `-WikiXml <path>` يشغل `R3Test.exe --wiki-verify <path>`. إن لم يمرر يقرأ
+  `RelTest.ps1` المسار من متغير البيئة `R3_WIKI_XML` على الجهاز الذي يحمل الملف؛ لا يوجد
+  مسار افتراضي ثابت. الترتيب: `-WikiXml` ثم `R3_WIKI_XML` ثم `BLOCKED/SKIPPED`. الملف المسمى
+  يجب أن يكون `RPCS3+Wiki-20260920160231.xml` ببصمة SHA-256 المثبتة أعلاه، ويُتحقق منها
+  قبل البناء ثم مرة ثانية قبل `--wiki-verify`؛ ملف مسمى غير موجود أو ببصمة أخرى يفشل ولا يُتخطى.
   هذا الوضع يرفض أي XML لا يطابق هوية September pinned، ويتحقق أن `App/Data/cat.json`
   يحمل September `DataVersion`/`SourceHash`/`GeneratedAt` قبل مقارنة parity، ثم
   يتحقق أن `App/Data/wiki-notes.json` يحمل المصدر نفسه (hash وتاريخ واسم الملف) ويطابق
@@ -67,10 +69,30 @@ parity الحالية: 8542 سيريالًا و7794 إعدادًا و0 فروق.
   المصدر أحدث من September وألا يملك hash المصدر canonical. النتيجة تقرير delta فقط؛
   لا يشترط `Differences=0` ولا يعدل provenance أو baseline.
 
-إذا لم يوجد ملف مصدر الإنتاج في مساره الافتراضي ولم يمرر `-WikiXml` يطبع `RelTest`
+إذا لم يمرر `-WikiXml` ولم يُضبط `R3_WIKI_XML` يطبع `RelTest`
 `WIKI_CANONICAL_PARITY_GATE: BLOCKED/SKIPPED` صراحة لأن غياب September XML يمنع
-byte-for-byte regeneration. لا يجوز استخدام snapshot مختلف بدلا منه، ولا يعني نجاح
-باقي الاختبارات أن shipped catalog canonical.
+byte-for-byte regeneration (هذا سلوك CI). لا يجوز استخدام snapshot مختلف بدلا منه، ولا يعني نجاح
+باقي الاختبارات أن shipped catalog canonical. `PortPub.ps1` يمرر `-RequireWikiParity`، فالنشر
+النهائي يتوقف عند `BLOCKED` بدل أن يكمل دون هذه البوابة؛ يمرر الملف بـ `-WikiXml` أو بـ `R3_WIKI_XML`.
+
+## بوابات الخصوصية
+
+- `LOCAL_PATH_LEAKAGE_GATE` في `Script/R3Gates.ps1` يشغله `SrcChk.ps1` على كل ملف نصي في
+  المجموعة المتتبعة وفي حزمة المصدر: مسارات ملف المستخدم وجذر المصدر، اسم المستخدم المحلي داخل
+  مسار، مجلدات الأدلة المحلية، مسارات الوكلاء المؤقتة وworktrees، والبريد الشخصي. يُسمح ببريد GitHub
+  noreply والنطاقات المحجوزة للأمثلة وبالمستخدم الاصطناعي `x` في المسارات ذات الشرطة المائلة.
+  الاستثناءات الأخرى جدول صريح في الملف نفسه: ملف وقاعدة ونص محدد لكل استثناء. البريد يُطبع مقنعًا.
+- `RELEASE_PRIVACY_GATE` يشغله `PortChk.ps1` عبر `R3Test.exe --release-privacy <release>`: يقرأ
+  manifest الحزمة single-file وPE metadata وPDB المضمن أو الخارجي وSourceLink وقيم CallerFilePath
+  وملفات ZIP المتداخلة بحدود لعدد الملفات والحجم. assemblies المشروع يجب أن تحول كل مسار مصدر إلى
+  `/_/` وأن يشير SourceLink إلى هذا المستودع فقط؛ ملفات Microsoft والمكتبات الخارجية تُفحص فقط
+  لعلامات المطور الشخصية. الحالات الاختبارية في `R3Test.exe --privacy-gates-only`.
+- ملف التوقيع المنفصل `.p7s` يُفحص لمسارات المطور فقط دون قاعدة البريد، عن قصد: يحمل شهادة الموقّع،
+  وبريد الشهادة إن وُجد بيانات هوية عامة تخص الشهادة، لا بيانات المطور الخاصة. أي ملف أو PE أو PDB
+  أو أرشيف يتعذر قراءته، أو يتجاوز الحد، يُسجل نتيجة ولا يُتخطى بصمت.
+- `PortPub.ps1` يحذف الحزمة السابقة فقط بعد نجاح RelTest (ومعه بوابة الويكي)، فتبقى الحزمة السابقة عند
+  فشل RelTest أو حجبه. أما فشل النشر أو التوقيع أو PortChk بعد نجاح RelTest فيترك الحزمة الجديدة ناقصة؛
+  الاستبدال ليس معاملة ذرية كاملة.
 
 إعادة بناء catalog canonical تتم فقط من snapshot يمر بهوية September:
 
