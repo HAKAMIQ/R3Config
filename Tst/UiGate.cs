@@ -2066,6 +2066,13 @@ internal static class UiGate
                     content.Effect is null,
                     "The main window must start outside the busy state.");
 
+                // A forever rotation on a collapsed overlay keeps WPF rendering
+                // frames while the app is idle (P2 F01: about 10 % of one core).
+                Check(
+                    spinner.RenderTransform is RotateTransform idleRotate &&
+                    !idleRotate.HasAnimatedProperties,
+                    "The busy spinner must not animate while the main window is idle.");
+
                 SetMainBusy(viewModel, true);
                 DrainDispatcher(window.Dispatcher);
 
@@ -2121,6 +2128,22 @@ internal static class UiGate
                     content.IsEnabled &&
                     content.Effect is null,
                     "Leaving the busy state must remove the overlay and blur and restore interaction.");
+
+                Check(
+                    !rotate!.HasAnimatedProperties,
+                    "Leaving the busy state must stop the busy spinner animation.");
+
+                SetMainBusy(viewModel, true);
+                DrainDispatcher(window.Dispatcher);
+                Check(
+                    rotate.HasAnimatedProperties,
+                    "Re-entering the busy state must restart the busy spinner animation.");
+
+                SetMainBusy(viewModel, false);
+                DrainDispatcher(window.Dispatcher);
+                Check(
+                    !rotate.HasAnimatedProperties,
+                    "Leaving the busy state again must stop the busy spinner animation.");
 
                 VerifyAnalyzeFailureClearsBusy(
                     viewModel,
