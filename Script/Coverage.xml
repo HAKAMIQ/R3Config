@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  dotnet-coverage settings for Script/Coverage.ps1 (local tool, pinned in
+  .config/dotnet-tools.json). Measures only the shipped first-party code:
+  R3Core.dll and R3Config.dll.
+
+  Excluded, on purpose:
+  - Test and tool assemblies (R3Test, R3ArtImport, LangPack) and every
+    third-party library (YamlDotNet, WPF-UI, ArchUnitNET, FsCheck, ...):
+    only the two ModulePaths below are included.
+  - Generated code: XAML code-behind parts (*.g.cs, *.g.i.cs), the generated
+    Win32 error table (Win32ErrorSymbols.g.cs) and code marked with the
+    GeneratedCode or ExcludeFromCodeCoverage attributes. CompilerGenerated is
+    NOT excluded: async methods and lambdas live in compiler-generated types.
+-->
+<Configuration>
+  <CodeCoverage>
+    <ModulePaths>
+      <Include>
+        <ModulePath>.*[\\/]R3Core\.dll$</ModulePath>
+        <ModulePath>.*[\\/]R3Config\.dll$</ModulePath>
+      </Include>
+    </ModulePaths>
+    <Sources>
+      <Exclude>
+        <Source>.*\.g\.cs$</Source>
+        <Source>.*\.g\.i\.cs$</Source>
+      </Exclude>
+    </Sources>
+    <Attributes>
+      <Exclude>
+        <Attribute>^System\.CodeDom\.Compiler\.GeneratedCodeAttribute$</Attribute>
+        <Attribute>^System\.Diagnostics\.CodeAnalysis\.ExcludeFromCodeCoverageAttribute$</Attribute>
+      </Exclude>
+    </Attributes>
+    <EnableStaticManagedInstrumentation>False</EnableStaticManagedInstrumentation>
+    <EnableDynamicManagedInstrumentation>True</EnableDynamicManagedInstrumentation>
+  </CodeCoverage>
+</Configuration>

@@ -221,6 +221,39 @@ portable release يحتاج `-Rpcs3Path` لتشغيل عقد التثبيت ال
 - `PortChk.ps1` يشترط كل ملف منشور في `App/R3App.csproj` ونص GPL-3.0 في `LICENSE`؛
 - سكربتات المستودع لا تحمل مسار user profile أو drive ثابتًا.
 
+## اختبارات الأساس الهندسي (P2)
+
+تعمل ضمن التشغيل الافتراضي لـR3Test، ويمكن تشغيل كل مجموعة منفردة. حزم الاختبار
+(TngTech.ArchUnitNET 0.13.5 وFsCheck 3.6.0) في `Tst/R3Test.csproj` فقط ولا تنشر مع
+البرنامج؛ `Tst/packages.lock.json` يثبت إصداراتها وتبعياتها.
+
+- `R3Test.exe --arch-contracts-only`: سبع قواعد dependency بـArchUnitNET (عزل Core،
+  حدود App/Application، ViewModels بلا writers، Composition Root، أنواع الكتابة المحظورة،
+  AppFlow بلا IO) مع خط أساس مجمد للدورات بين الأنواع؛ دورة جديدة أو قاعدة مكسورة تفشل.
+  ثلاث probes تثبت أن القواعد تلتقط مخالفة حقيقية. لا تحل محل `RunArchitectureBoundaryTests`
+  ولا اختبارات Mutation Guard الوظيفية. `R3_ARCH_PRINT_CYCLES=1` يطبع الدورات.
+- `R3Test.exe --property-only`: خصائص FsCheck لـ`NclParser` (ثبات، مقاومة المدخلات
+  العشوائية، CRLF/CR/BOM، التكرار، الترتيب، رفض القيم غير الصالحة برمزها، حد الحجم).
+  البذرة الافتراضية ثابتة (20261214)؛ `R3_FSCHECK_SEED` يقبل رقمًا أو `random`، وكل فشل
+  يطبع البذرة والمثال المصغر لإعادة إنتاجه.
+- `R3Test.exe --store-faults-only`: حقن أعطال في مخازن R3Config المحلية (ui.json،
+  settings.json، hdis.json، مخزن RecSync) داخل مجلد مؤقت معزول: ملف مقفل، للقراءة فقط،
+  تعذر إنشاء temp، temp متبقٍ، ملف تالف أو أكبر من الحد أو UTF-8 غير صالح، فشل الاستبدال،
+  والاستعادة. كل مخزن يبقي دلالاته: `UiPrefs` و`SetSvc` يبتلعان فشل الكتابة ويبقيان
+  الملف القديم، و`HCanDiscoveryStore` و`RecSyncStore` يرفعان الفشل دون تلف.
+- `R3Test.exe --characterization-only`: اختبارات توصيف قبل أي refactor:
+  كل فرع رفض في `Rpcs3KnowledgeCatalog.Validate` برسالته الحرفية، وgolden SHA-256
+  لخرج `NclParser` على كل مدخلات `App/Data/ncl.zip`، ولـ`RecSyncMerge.ApplyConfigApi`
+  على fixture الـconfig API، ولقارئ `HCanCat` على `can.yml`. تغير القيمة يفشل ويلزم
+  مراجعة السلوك؛ `R3_GOLDEN_PRINT=1` يطبع القيم الحالية لتحديثها عند تغيير مقصود.
+
+قياس التغطية محلي وغير مفروض (لا threshold): `Script\Coverage.ps1` يشغل R3Test تحت
+dotnet-coverage 18.12.0 المثبت كأداة محلية في `.config/dotnet-tools.json`
+(`dotnet tool restore`)، ويستبعد المكتبات الخارجية والكود المولد (`*.g.cs`
+وسمات GeneratedCode/ExcludeFromCodeCoverage) حسب `Script\Coverage.xml`، ويحفظ snapshot
+لمجلد LocalAppData الخاص بـR3Config ويعيده. الخرج في `artifacts\coverage`: تقرير Cobertura
+وملخص line/branch لكل مجال.
+
 ## Matrix
 
 | المجال | الاختبارات المطلوبة |

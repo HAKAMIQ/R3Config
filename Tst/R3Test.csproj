@@ -17,6 +17,14 @@
     <ProjectReference Include="..\Script\ArtImport\R3ArtImport.csproj" />
   </ItemGroup>
 
+  <!-- Test-only tools; never referenced by App, Core or the release package.
+       ArchUnitNET (Apache-2.0): type-level architecture contracts.
+       FsCheck (BSD-3-Clause): property-based tests beside the regression suite. -->
+  <ItemGroup>
+    <PackageReference Include="TngTech.ArchUnitNET" Version="0.13.5" />
+    <PackageReference Include="FsCheck" Version="3.6.0" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="Fixtures\Official\patch.yml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\Official\NOTICE.md" CopyToOutputDirectory="PreserveNewest" />

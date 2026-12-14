@@ -15,6 +15,10 @@ internal static class NoteCases
             runner.RunCase(nameof(ReleasePrivacyScanner), () => ReleasePrivacyScanner.RunGate(args[1]));
             return true;
         }
+        if (FoundationCases.TryRun(runner, args))
+        {
+            return true;
+        }
         return args.Length == 1 && TryRunFlag(runner, args[0]);
     }
 
@@ -65,5 +69,6 @@ internal static class NoteCases
         runner.RunCase(nameof(NoteBidiT), NoteBidiT.Run);
         runner.RunCase(nameof(WikiRangeGuidanceT), WikiRangeGuidanceT.Run);
         runner.RunCase(nameof(ReleasePrivacyT), ReleasePrivacyT.Run);
+        FoundationCases.RunAll(runner);
     }
 }

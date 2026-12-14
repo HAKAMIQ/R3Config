@@ -1182,7 +1182,9 @@ public static class NclCorpusReader
         return buffer.ToArray();
     }
 
-    private static string DecodeText(
+    // Internal (not private) only so the NclParser corpus golden decodes
+    // entries exactly as the app does.
+    internal static string DecodeText(
         byte[] bytes,
         out bool usedWindows1252Fallback)
     {
