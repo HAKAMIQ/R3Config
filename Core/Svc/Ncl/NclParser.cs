@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -500,6 +501,11 @@ public static class NclParser
             dialect);
     }
 
+    // Builds one cheat from its body lines. Each line is a NetCheat option or
+    // comment (NetCheat 4.53 only), a note (fewer than three tokens), or an
+    // instruction "<kind><hex modifier> <arg1> <arg2...>". An instruction
+    // decodes to exactly one op (an NclUnsupportedOp when rejected) plus at
+    // most one diagnostic, and the 4 and B forms may consume the next line.
     private static NclCheat ParseCheat(
         string name,
         bool constant,
@@ -515,359 +521,37 @@ public static class NclParser
         var notes = initialNotes is null
             ? new List<string>()
             : new List<string>(initialNotes);
+        var netCheat = dialect == NclDialect.NetCheat453;
 
         for (var index = 0; index < body.Length; index++)
         {
             var (raw, line) = body[index];
-            if (dialect == NclDialect.NetCheat453 &&
-                TryNetCheatOption(raw, out var option))
+            if (netCheat && TryNetCheatOption(raw, out var option))
             {
                 options.Add(option);
                 continue;
             }
 
-            if (dialect == NclDialect.NetCheat453 && IsComment(raw))
+            if ((netCheat && IsComment(raw)) ||
+                !TryTokens(raw, out var command, out var arg1, out var arg2))
             {
                 notes.Add(raw);
                 continue;
             }
 
-            if (!TryTokens(raw, out var command, out var arg1, out var arg2))
+            var decoded = TryOpcode(command, out var kind, out var modifier)
+                ? DecodeInstruction(
+                    new NclInstruction(line, raw, command, kind, modifier, arg1, arg2),
+                    index + 1 < body.Length ? body[index + 1] : null,
+                    netCheat)
+                : Invalid(line, raw, "NCL010", "Invalid opcode modifier.");
+            ops.Add(decoded.Op);
+            if (decoded.Diag is not null)
             {
-                notes.Add(raw);
-                continue;
+                diags.Add(decoded.Diag);
             }
 
-            var kind = char.ToUpperInvariant(command[0]);
-            var modifierText = command.Length > 1 ? command[1..] : string.Empty;
-            if (!TryHexUInt(modifierText, out var modifier))
-            {
-                diags.Add(Error("NCL010", "Invalid opcode modifier.", line));
-                ops.Add(new NclUnsupportedOp(line, raw, "Invalid opcode modifier."));
-                continue;
-            }
-
-            switch (kind)
-            {
-                case '0':
-                    if (!TryHexULong(arg1, out var address) ||
-                        !TryHexBytes(arg2, out var directValue))
-                    {
-                        AddInvalid(
-                            diags,
-                            ops,
-                            line,
-                            raw,
-                            "NCL011",
-                            "Invalid direct-write address or byte value.");
-                        break;
-                    }
-
-                    ops.Add(new NclDirectWrite(
-                        line,
-                        raw,
-                        address,
-                        directValue,
-                        modifier switch
-                        {
-                            1 => NclWriteMode.Or,
-                            2 => NclWriteMode.And,
-                            3 => NclWriteMode.Xor,
-                            _ => NclWriteMode.Replace
-                        },
-                        modifier));
-                    break;
-
-                case '1':
-                    if (modifier != 0 || !TryHexULong(arg1, out address))
-                    {
-                        AddInvalid(
-                            diags,
-                            ops,
-                            line,
-                            raw,
-                            "NCL012",
-                            "Text write requires opcode 1 and a hexadecimal address.");
-                        break;
-                    }
-
-                    var textBytes = Encoding.UTF8.GetBytes(arg2);
-                    byte[] encodedText = dialect == NclDialect.NetCheat453
-                        ? [.. textBytes, (byte)0]
-                        : textBytes;
-                    ops.Add(new NclTextWrite(
-                        line,
-                        raw,
-                        address,
-                        arg2,
-                        encodedText,
-                        dialect == NclDialect.NetCheat453));
-                    break;
-
-                case '2':
-                    if (modifier != 0 ||
-                        !TryHexULong(arg1, out address) ||
-                        !float.TryParse(
-                            arg2,
-                            NumberStyles.Float,
-                            CultureInfo.InvariantCulture,
-                            out var floatValue) ||
-                        // .NET Core 3.0+ parses an out-of-range literal as
-                        // +/-Infinity instead of failing. NaN/Infinity are
-                        // never a proven Float32 cheat value, so a non-finite
-                        // result is rejected rather than silently written.
-                        !float.IsFinite(floatValue))
-                    {
-                        AddInvalid(
-                            diags,
-                            ops,
-                            line,
-                            raw,
-                            "NCL013",
-                            "Float write requires opcode 2, hexadecimal address, and invariant float value.");
-                        break;
-                    }
-
-                    var floatBytes = BitConverter.GetBytes(floatValue);
-                    if (BitConverter.IsLittleEndian)
-                    {
-                        Array.Reverse(floatBytes);
-                    }
-
-                    ops.Add(new NclFloatWrite(
-                        line,
-                        raw,
-                        address,
-                        floatValue,
-                        floatBytes));
-                    break;
-
-                case '4':
-                    if (modifier != 0 ||
-                        !TryHexULong(arg1, out address) ||
-                        !TryHexBytes(arg2, out var initialValue))
-                    {
-                        AddInvalid(
-                            diags,
-                            ops,
-                            line,
-                            raw,
-                            "NCL014",
-                            "Invalid first line of condensed write.");
-                        break;
-                    }
-
-                    if (index + 1 >= body.Length ||
-                        !TryTokens(
-                            body[index + 1].Value,
-                            out var secondCommand,
-                            out var secondArg1,
-                            out var secondArg2) ||
-                        char.ToUpperInvariant(secondCommand[0]) != '4' ||
-                        !TryHexUInt(
-                            secondCommand.Length > 1
-                                ? secondCommand[1..]
-                                : string.Empty,
-                            out var valueIncrement) ||
-                        !TryHexULong(secondArg1, out var addressIncrement) ||
-                        !TryHexULong(secondArg2, out var repeatCount))
-                    {
-                        AddInvalid(
-                            diags,
-                            ops,
-                            line,
-                            raw,
-                            "NCL015",
-                            "Condensed write requires a valid second 4[VINC] line.");
-                        break;
-                    }
-
-                    ops.Add(new NclCondensedWrite(
-                        line,
-                        raw,
-                        address,
-                        initialValue,
-                        addressIncrement,
-                        repeatCount,
-                        valueIncrement,
-                        body[index + 1].Value));
-                    index++;
-                    break;
-
-                case '6':
-                    if (!TryHexULong(arg1, out var pointerAddress) ||
-                        !TryHexULong(arg2, out var pointerOffset))
-                    {
-                        AddInvalid(
-                            diags,
-                            ops,
-                            line,
-                            raw,
-                            "NCL016",
-                            "Invalid pointer address or offset.");
-                        break;
-                    }
-
-                    ops.Add(new NclPointerResolve(
-                        line,
-                        raw,
-                        pointerAddress,
-                        pointerOffset,
-                        dialect == NclDialect.NetCheat453 && modifier != 0,
-                        modifier));
-                    break;
-
-                case 'A':
-                    if (modifier is not (1 or 2) ||
-                        !TryHexULong(arg1, out address) ||
-                        !TryHexULong(arg2, out var count))
-                    {
-                        AddInvalid(
-                            diags,
-                            ops,
-                            line,
-                            raw,
-                            "NCL017",
-                            "A opcode requires A1/A2, address, and byte count.");
-                        break;
-                    }
-
-                    ops.Add(new NclCopyBuffer(
-                        line,
-                        raw,
-                        address,
-                        count,
-                        modifier == 2,
-                        modifier));
-                    break;
-
-                case 'B':
-                    if (!TryHexULong(arg1, out var start) ||
-                        !TryHexULong(arg2, out var stop))
-                    {
-                        AddInvalid(
-                            diags,
-                            ops,
-                            line,
-                            raw,
-                            "NCL018",
-                            "Invalid find/replace range.");
-                        break;
-                    }
-
-                    if (index + 1 >= body.Length ||
-                        !TryTokens(
-                            body[index + 1].Value,
-                            out var findCommand,
-                            out var originalText,
-                            out var replacementText) ||
-                        !findCommand.Equals("B", StringComparison.OrdinalIgnoreCase) ||
-                        !TryHexBytes(originalText, out var original) ||
-                        !TryHexBytes(replacementText, out var replacement) ||
-                        original.Length == 0 ||
-                        replacement.Length == 0)
-                    {
-                        AddInvalid(
-                            diags,
-                            ops,
-                            line,
-                            raw,
-                            "NCL019",
-                            "Find/replace requires a second B line with non-empty hexadecimal original and replacement byte patterns.");
-                        break;
-                    }
-
-                    ops.Add(new NclFindReplace(
-                        line,
-                        raw,
-                        start,
-                        stop,
-                        modifier,
-                        original,
-                        replacement,
-                        body[index + 1].Value));
-                    index++;
-                    break;
-
-                case 'D':
-                    if (!TryHexULong(arg1, out address) ||
-                        !TryHexBytes(arg2, out var expected))
-                    {
-                        AddInvalid(
-                            diags,
-                            ops,
-                            line,
-                            raw,
-                            "NCL020",
-                            "Invalid equal conditional.");
-                        break;
-                    }
-
-                    ops.Add(new NclConditionalEqual(
-                        line,
-                        raw,
-                        address,
-                        modifier,
-                        expected));
-                    break;
-
-                case 'E':
-                    if (!TryHexULong(arg1, out address) ||
-                        !TryHexBytes(arg2, out var mask))
-                    {
-                        AddInvalid(
-                            diags,
-                            ops,
-                            line,
-                            raw,
-                            "NCL021",
-                            "Invalid mask conditional.");
-                        break;
-                    }
-
-                    ops.Add(new NclConditionalMaskUnset(
-                        line,
-                        raw,
-                        address,
-                        modifier,
-                        mask));
-                    break;
-
-                case 'F':
-                    if (modifier == 0 ||
-                        !TryHexULong(arg1, out var source) ||
-                        !TryHexULong(arg2, out var destination))
-                    {
-                        AddInvalid(
-                            diags,
-                            ops,
-                            line,
-                            raw,
-                            "NCL022",
-                            "F opcode requires non-zero hex byte count, source, and destination.");
-                        break;
-                    }
-
-                    ops.Add(new NclCopyBytes(
-                        line,
-                        raw,
-                        source,
-                        destination,
-                        modifier));
-                    break;
-
-                default:
-                    ops.Add(new NclUnsupportedOp(
-                        line,
-                        raw,
-                        $"Unsupported NCL opcode '{command}'."));
-                    diags.Add(new NclDiag(
-                        NclDiagSev.Warning,
-                        "NCL023",
-                        $"Unsupported NCL opcode '{command}' preserved for rejection.",
-                        line));
-                    break;
-            }
+            index += decoded.ConsumedNextLines;
         }
 
         ValidateCompoundCounts(ops, diags);
@@ -881,6 +565,240 @@ public static class NclParser
             notes,
             diags,
             dialect);
+    }
+
+    private static NclDecoded DecodeInstruction(
+        in NclInstruction instruction,
+        (string Value, int Line)? next,
+        bool netCheat) =>
+        instruction.Kind switch
+        {
+            '0' => DecodeDirectWrite(instruction),
+            '1' => DecodeTextWrite(instruction, netCheat),
+            '2' => DecodeFloatWrite(instruction),
+            '4' => DecodeCondensedWrite(instruction, next),
+            '6' => DecodePointerResolve(instruction, netCheat),
+            'A' => DecodeCopyBuffer(instruction),
+            'B' => DecodeFindReplace(instruction, next),
+            'D' => DecodeConditionalEqual(instruction),
+            'E' => DecodeConditionalMaskUnset(instruction),
+            'F' => DecodeCopyBytes(instruction),
+            _ => new NclDecoded(
+                new NclUnsupportedOp(
+                    instruction.Line,
+                    instruction.Raw,
+                    $"Unsupported NCL opcode '{instruction.Command}'."),
+                new NclDiag(
+                    NclDiagSev.Warning,
+                    "NCL023",
+                    $"Unsupported NCL opcode '{instruction.Command}' preserved for rejection.",
+                    instruction.Line),
+                0)
+        };
+
+    private static NclDecoded DecodeDirectWrite(in NclInstruction instruction)
+    {
+        if (!TryAddressAndBytes(instruction, out var address, out var value))
+        {
+            return Invalid(instruction, "NCL011", "Invalid direct-write address or byte value.");
+        }
+
+        var mode = instruction.Modifier switch
+        {
+            1 => NclWriteMode.Or,
+            2 => NclWriteMode.And,
+            3 => NclWriteMode.Xor,
+            _ => NclWriteMode.Replace
+        };
+        return Decoded(new NclDirectWrite(
+            instruction.Line,
+            instruction.Raw,
+            address,
+            value,
+            mode,
+            instruction.Modifier));
+    }
+
+    private static NclDecoded DecodeTextWrite(in NclInstruction instruction, bool netCheat)
+    {
+        if (instruction.Modifier != 0 || !TryHexULong(instruction.Arg1, out var address))
+        {
+            return Invalid(instruction, "NCL012", "Text write requires opcode 1 and a hexadecimal address.");
+        }
+
+        // NetCheat 4.53 writes the UTF-8 text NUL-terminated; Artemis does not.
+        var length = Encoding.UTF8.GetByteCount(instruction.Arg2);
+        var encodedText = new byte[netCheat ? length + 1 : length];
+        Encoding.UTF8.GetBytes(instruction.Arg2.AsSpan(), encodedText);
+        return Decoded(new NclTextWrite(
+            instruction.Line,
+            instruction.Raw,
+            address,
+            instruction.Arg2,
+            encodedText,
+            netCheat));
+    }
+
+    private static NclDecoded DecodeFloatWrite(in NclInstruction instruction)
+    {
+        if (instruction.Modifier != 0 ||
+            !TryHexULong(instruction.Arg1, out var address) ||
+            !float.TryParse(
+                instruction.Arg2,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out var floatValue) ||
+            // .NET Core 3.0+ parses an out-of-range literal as
+            // +/-Infinity instead of failing. NaN/Infinity are
+            // never a proven Float32 cheat value, so a non-finite
+            // result is rejected rather than silently written.
+            !float.IsFinite(floatValue))
+        {
+            return Invalid(instruction, "NCL013", "Float write requires opcode 2, hexadecimal address, and invariant float value.");
+        }
+
+        var floatBytes = new byte[sizeof(float)];
+        BinaryPrimitives.WriteSingleBigEndian(floatBytes, floatValue);
+        return Decoded(new NclFloatWrite(
+            instruction.Line,
+            instruction.Raw,
+            address,
+            floatValue,
+            floatBytes));
+    }
+
+    // 4 <address> <value> followed by 4[VINC] <address increment> <count>.
+    private static NclDecoded DecodeCondensedWrite(
+        in NclInstruction instruction,
+        (string Value, int Line)? next)
+    {
+        if (instruction.Modifier != 0 ||
+            !TryAddressAndBytes(instruction, out var address, out var initialValue))
+        {
+            return Invalid(instruction, "NCL014", "Invalid first line of condensed write.");
+        }
+
+        if (!TryContinuation(next, out var second) ||
+            second.Kind != '4' ||
+            !TryHexPair(second, out var addressIncrement, out var repeatCount))
+        {
+            return Invalid(instruction, "NCL015", "Condensed write requires a valid second 4[VINC] line.");
+        }
+
+        return new NclDecoded(
+            new NclCondensedWrite(
+                instruction.Line,
+                instruction.Raw,
+                address,
+                initialValue,
+                addressIncrement,
+                repeatCount,
+                second.Modifier,
+                second.Raw),
+            null,
+            1);
+    }
+
+    private static NclDecoded DecodePointerResolve(in NclInstruction instruction, bool netCheat)
+    {
+        if (!TryHexPair(instruction, out var pointerAddress, out var pointerOffset))
+        {
+            return Invalid(instruction, "NCL016", "Invalid pointer address or offset.");
+        }
+
+        return Decoded(new NclPointerResolve(
+            instruction.Line,
+            instruction.Raw,
+            pointerAddress,
+            pointerOffset,
+            netCheat && instruction.Modifier != 0,
+            instruction.Modifier));
+    }
+
+    private static NclDecoded DecodeCopyBuffer(in NclInstruction instruction)
+    {
+        if (instruction.Modifier is not (1 or 2) ||
+            !TryHexPair(instruction, out var address, out var count))
+        {
+            return Invalid(instruction, "NCL017", "A opcode requires A1/A2, address, and byte count.");
+        }
+
+        return Decoded(new NclCopyBuffer(
+            instruction.Line,
+            instruction.Raw,
+            address,
+            count,
+            instruction.Modifier == 2,
+            instruction.Modifier));
+    }
+
+    // B<mode> <start> <stop> followed by B <original> <replacement>. The second
+    // command must be exactly B; TryHexBytes never yields an empty pattern.
+    private static NclDecoded DecodeFindReplace(
+        in NclInstruction instruction,
+        (string Value, int Line)? next)
+    {
+        if (!TryHexPair(instruction, out var start, out var stop))
+        {
+            return Invalid(instruction, "NCL018", "Invalid find/replace range.");
+        }
+
+        if (!TryContinuation(next, out var second) ||
+            !second.Command.Equals("B", StringComparison.OrdinalIgnoreCase) ||
+            !TryHexBytes(second.Arg1, out var original) ||
+            !TryHexBytes(second.Arg2, out var replacement))
+        {
+            return Invalid(instruction, "NCL019", "Find/replace requires a second B line with non-empty hexadecimal original and replacement byte patterns.");
+        }
+
+        return new NclDecoded(
+            new NclFindReplace(
+                instruction.Line,
+                instruction.Raw,
+                start,
+                stop,
+                instruction.Modifier,
+                original,
+                replacement,
+                second.Raw),
+            null,
+            1);
+    }
+
+    private static NclDecoded DecodeConditionalEqual(in NclInstruction instruction) =>
+        TryAddressAndBytes(instruction, out var address, out var expected)
+            ? Decoded(new NclConditionalEqual(
+                instruction.Line,
+                instruction.Raw,
+                address,
+                instruction.Modifier,
+                expected))
+            : Invalid(instruction, "NCL020", "Invalid equal conditional.");
+
+    private static NclDecoded DecodeConditionalMaskUnset(in NclInstruction instruction) =>
+        TryAddressAndBytes(instruction, out var address, out var mask)
+            ? Decoded(new NclConditionalMaskUnset(
+                instruction.Line,
+                instruction.Raw,
+                address,
+                instruction.Modifier,
+                mask))
+            : Invalid(instruction, "NCL021", "Invalid mask conditional.");
+
+    private static NclDecoded DecodeCopyBytes(in NclInstruction instruction)
+    {
+        if (instruction.Modifier == 0 ||
+            !TryHexPair(instruction, out var source, out var destination))
+        {
+            return Invalid(instruction, "NCL022", "F opcode requires non-zero hex byte count, source, and destination.");
+        }
+
+        return Decoded(new NclCopyBytes(
+            instruction.Line,
+            instruction.Raw,
+            source,
+            destination,
+            instruction.Modifier));
     }
 
     private static void ValidateCompoundCounts(
@@ -1356,19 +1274,61 @@ public static class NclParser
         return command.Length > 0;
     }
 
-    private static bool TryHexUInt(string text, out uint value)
+    // Splits an instruction command into its upper-cased kind and its
+    // hexadecimal modifier; an empty modifier is 0.
+    private static bool TryOpcode(string command, out char kind, out uint modifier)
     {
-        if (string.IsNullOrEmpty(text))
+        kind = char.ToUpperInvariant(command[0]);
+        var modifierText = command.AsSpan(1);
+        if (modifierText.IsEmpty)
         {
-            value = 0;
+            modifier = 0;
             return true;
         }
 
         return uint.TryParse(
-            text,
+            modifierText,
             NumberStyles.HexNumber,
             CultureInfo.InvariantCulture,
-            out value);
+            out modifier);
+    }
+
+    // The line after a 4 or B instruction, read with the same instruction
+    // grammar as the first line.
+    private static bool TryContinuation(
+        (string Value, int Line)? next,
+        out NclInstruction instruction)
+    {
+        if (next is { } line &&
+            TryTokens(line.Value, out var command, out var arg1, out var arg2) &&
+            TryOpcode(command, out var kind, out var modifier))
+        {
+            instruction = new NclInstruction(line.Line, line.Value, command, kind, modifier, arg1, arg2);
+            return true;
+        }
+
+        instruction = default;
+        return false;
+    }
+
+    private static bool TryAddressAndBytes(
+        in NclInstruction instruction,
+        out ulong address,
+        out byte[] bytes)
+    {
+        bytes = [];
+        return TryHexULong(instruction.Arg1, out address) &&
+            TryHexBytes(instruction.Arg2, out bytes);
+    }
+
+    private static bool TryHexPair(
+        in NclInstruction instruction,
+        out ulong first,
+        out ulong second)
+    {
+        second = 0;
+        return TryHexULong(instruction.Arg1, out first) &&
+            TryHexULong(instruction.Arg2, out second);
     }
 
     private static bool TryHexULong(string text, out ulong value) =>
@@ -1403,17 +1363,22 @@ public static class NclParser
         return true;
     }
 
-    private static void AddInvalid(
-        List<NclDiag> diags,
-        List<NclOp> ops,
+    private static NclDecoded Decoded(NclOp op) => new(op, null, 0);
+
+    private static NclDecoded Invalid(
+        in NclInstruction instruction,
+        string code,
+        string message) =>
+        Invalid(instruction.Line, instruction.Raw, code, message);
+
+    // A rejected instruction keeps its place as an NclUnsupportedOp whose
+    // reason is the message of its error diagnostic.
+    private static NclDecoded Invalid(
         int line,
         string raw,
         string code,
-        string message)
-    {
-        diags.Add(Error(code, message, line));
-        ops.Add(new NclUnsupportedOp(line, raw, message));
-    }
+        string message) =>
+        new(new NclUnsupportedOp(line, raw, message), Error(code, message, line), 0);
 
     private static NclDiag Error(
         string code,
@@ -1424,4 +1389,22 @@ public static class NclParser
     private sealed record ArtemisBlock(
         string Text,
         int StartLine);
+
+    // One instruction line: Command is the first token, Kind its upper-cased
+    // first character and Modifier the hexadecimal rest of it.
+    private readonly record struct NclInstruction(
+        int Line,
+        string Raw,
+        string Command,
+        char Kind,
+        uint Modifier,
+        string Arg1,
+        string Arg2);
+
+    // The op that takes an instruction's place, its diagnostic, if any, and
+    // how many following body lines the instruction consumed.
+    private readonly record struct NclDecoded(
+        NclOp Op,
+        NclDiag? Diag,
+        int ConsumedNextLines);
 }
