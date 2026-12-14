@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using R3Config.Lang;
@@ -18,11 +19,15 @@ public static class UiPrefs
         MaxDepth = 16
     };
 
-    public static string LoadLang()
+    public static string LoadLang() => LoadLang(null);
+
+    // The path overloads exist for isolated failure-injection tests; the app
+    // always uses the LocalAppData file, resolved inside the same try block.
+    internal static string LoadLang(string? filePath)
     {
         try
         {
-            var path = GetPath();
+            var path = filePath ?? GetPath();
             if (!File.Exists(path))
             {
                 return UiText.ArabLang;
@@ -38,9 +43,14 @@ public static class UiPrefs
 
             return UiText.NormLang(prefs?.Lang);
         }
+        // Oversized (InvalidDataException) and invalid UTF-8 (DecoderFallback)
+        // files fail closed like SetSvc.Load; this runs in App.OnStartup, so an
+        // escaping exception would stop every launch until ui.json is deleted.
         catch (Exception ex) when (
             ex is IOException or
             UnauthorizedAccessException or
+            InvalidDataException or
+            DecoderFallbackException or
             JsonException or
             NotSupportedException)
         {
@@ -51,13 +61,15 @@ public static class UiPrefs
         }
     }
 
-    public static void SaveLang(string lang)
+    public static void SaveLang(string lang) => SaveLang(lang, null);
+
+    internal static void SaveLang(string lang, string? filePath)
     {
         string? tempPath = null;
 
         try
         {
-            var path = GetPath();
+            var path = filePath ?? GetPath();
             var directory = Path.GetDirectoryName(path);
 
             if (string.IsNullOrWhiteSpace(directory))
