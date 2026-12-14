@@ -204,6 +204,7 @@ public sealed partial class MainVm
         OnChange(nameof(HasCanaryFingerprint));
         OnChange(nameof(HasUnmatchedCanaryFingerprint));
         OnChange(nameof(NeedsCanaryFingerprint));
+        OnChange(nameof(NeedsArtemisFingerprint));
         OnChange(nameof(ShowHashLaunchAction));
         OnChange(nameof(ShowHashRefreshAction));
         OnChange(nameof(HashLaunchHint));
@@ -214,6 +215,7 @@ public sealed partial class MainVm
         LaunchGameCmd.RaiseCan();
         HashRefreshCmd.RaiseCan();
         FingerprintCaptureCmd.RaiseCan();
+        FingerprintReverifyCmd.RaiseCan();
     }
 
     private enum HashLaunchState

@@ -448,27 +448,27 @@ internal static partial class Program
                    "إعادة التحقق",
                    StringComparison.Ordinal) &&
                ar["PatchReadiness.VerifyMismatch"].Contains(
-                   "لمدة دقيقة",
+                   "فور",
                    StringComparison.Ordinal) &&
                ar["PatchReadiness.VerifyMismatch"].Contains(
                    "RPCS3.log",
                    StringComparison.Ordinal) &&
                ar["PatchReadiness.ReverifyConfirm"].Contains(
-                   "لمدة دقيقة",
+                   "فور",
                    StringComparison.Ordinal) &&
                en["PatchReadiness.Capture.SavedMismatch"].Contains(
                    "verify again",
                    StringComparison.OrdinalIgnoreCase) &&
                en["PatchReadiness.VerifyMismatch"].Contains(
-                   "one minute",
+                   "as soon as",
                    StringComparison.OrdinalIgnoreCase) &&
                en["PatchReadiness.VerifyMismatch"].Contains(
                    "RPCS3.log",
                    StringComparison.Ordinal) &&
                en["PatchReadiness.ReverifyConfirm"].Contains(
-                   "one minute",
+                   "as soon as",
                    StringComparison.OrdinalIgnoreCase),
-            "A saved Canary hash mismatch must expose the one-minute RPCS3.log reverification workflow instead of leaving the user at a dead end.");
+            "A saved Canary hash mismatch must expose the close-on-fingerprint RPCS3.log reverification workflow instead of leaving the user at a dead end.");
         Assert(!ar["Msg.NoSafePatchApply"].Contains("آمن", StringComparison.Ordinal) &&
                !ar["Msg.SkipPatchApply"].Contains("آمن", StringComparison.Ordinal) &&
                !en["Msg.NoSafePatchApply"].Contains("safe", StringComparison.OrdinalIgnoreCase) &&

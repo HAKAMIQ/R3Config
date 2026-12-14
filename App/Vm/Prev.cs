@@ -146,6 +146,9 @@ public sealed class PatPrev : VmBase
     public bool HasCanaryHashMismatch =>
         CanItems.Any(item => item.HasHashMismatch);
 
+    public bool NeedsArtemisVerification =>
+        ChtItems.Any(item => item.MatStat == MatStat.Unknown);
+
     public string ChtEmptyText => TextFragments.PlainText(ChtEmptyTextFragments);
 
     public IReadOnlyList<TextFragment> ChtEmptyTextFragments => SectionEmptyText(
@@ -732,6 +735,7 @@ public sealed class PatPrev : VmBase
         OnChange(nameof(NeedsOfficialVerification));
         OnChange(nameof(NeedsCanaryVerification));
         OnChange(nameof(HasCanaryHashMismatch));
+        OnChange(nameof(NeedsArtemisVerification));
         OnChange(nameof(HasLocal));
         SelState?.Invoke(this, EventArgs.Empty);
     }

@@ -419,6 +419,7 @@ public sealed partial class MainVm : VmBase
         LaunchGameCmd.RaiseCan();
         HashRefreshCmd.RaiseCan();
         FingerprintCaptureCmd.RaiseCan();
+        FingerprintReverifyCmd.RaiseCan();
         PrepareGameCmd.RaiseCan();
     }
 

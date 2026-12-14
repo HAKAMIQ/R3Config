@@ -8,6 +8,7 @@ public sealed partial class MainVm
     public bool ShowCanaryVerificationPanel =>
         Preview.HasCan &&
         (NeedsCanaryFingerprint ||
+         HasCanaryMismatchToReverify ||
          IsFingerprintCaptureRunning ||
          _fingerprintCaptureError != GameFingerprintCaptureError.None);
 
@@ -16,17 +17,20 @@ public sealed partial class MainVm
         NeedsCanaryFingerprint &&
         !IsFingerprintCaptureRunning;
 
+    // Hidden, not disabled, whenever reverification cannot start: an
+    // RPCS3 session is already open or a capture is in progress.
     public bool ShowCanaryReverificationAction =>
         Preview.HasCan &&
-        Preview.HasCanaryHashMismatch &&
-        HasUnmatchedCanaryFingerprint &&
+        HasCanaryMismatchToReverify &&
+        !RunUi &&
         !IsFingerprintCaptureRunning;
 
     public bool ShowCanaryVerificationText =>
-        ShowCanaryVerificationPanel &&
-        (NeedsCanaryFingerprint ||
-         IsFingerprintCaptureRunning ||
-         _fingerprintCaptureError != GameFingerprintCaptureError.None);
+        ShowCanaryVerificationPanel;
+
+    private bool HasCanaryMismatchToReverify =>
+        Preview.HasCanaryHashMismatch &&
+        HasUnmatchedCanaryFingerprint;
 
     public string CanaryVerificationText
     {
@@ -44,12 +48,36 @@ public sealed partial class MainVm
                 return FingerprintCaptureStatus;
             }
 
-            return string.Empty;
+            return HasCanaryMismatchToReverify
+                ? UiText.GetText("PatchReadiness.VerifyMismatch")
+                : string.Empty;
         }
     }
 
+    public bool ShowArtemisVerificationPanel =>
+        Preview.HasCht &&
+        (NeedsArtemisFingerprint ||
+         IsFingerprintCaptureRunning ||
+         _fingerprintCaptureError != GameFingerprintCaptureError.None);
+
+    public bool ShowArtemisVerificationAction =>
+        Preview.HasCht &&
+        NeedsArtemisFingerprint &&
+        !IsFingerprintCaptureRunning;
+
+    public string ArtemisVerificationText =>
+        _fingerprintCaptureError != GameFingerprintCaptureError.None ||
+        IsFingerprintCaptureRunning
+            ? FingerprintCaptureStatus
+            : NeedsArtemisFingerprint
+                ? UiText.GetText("PatchReadiness.ArtemisVerifyNeeded")
+                : string.Empty;
+
     private void OnPatchPresentationChanged()
     {
+        OnChange(nameof(ShowArtemisVerificationPanel));
+        OnChange(nameof(ShowArtemisVerificationAction));
+        OnChange(nameof(ArtemisVerificationText));
         OnChange(nameof(ShowCanaryVerificationPanel));
         OnChange(nameof(ShowCanaryVerificationAction));
         OnChange(nameof(ShowCanaryReverificationAction));

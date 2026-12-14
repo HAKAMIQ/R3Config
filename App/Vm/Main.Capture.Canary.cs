@@ -6,6 +6,14 @@ namespace R3Config.Vm;
 
 public sealed partial class MainVm
 {
+    private AsyncCmd? _fingerprintReverifyCmd;
+
+    // Created on first use so the 500-line Main.cs constructor stays bounded.
+    public AsyncCmd FingerprintReverifyCmd =>
+        _fingerprintReverifyCmd ??= new AsyncCmd(
+            ReverifyFingerprintAsync,
+            CanReverifyFingerprint);
+
     private CanaryHashExpectation CanaryExpectation()
     {
         var game = GameList.SelGame?.Game;

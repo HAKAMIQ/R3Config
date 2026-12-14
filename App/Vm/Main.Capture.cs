@@ -30,6 +30,7 @@ public sealed partial class MainVm
             OnChange(nameof(ShowFingerprintCaptureStatus));
             OnPatchPresentationChanged();
             FingerprintCaptureCmd.RaiseCan();
+            FingerprintReverifyCmd.RaiseCan();
             RaiseCmd();
         }
     }
@@ -54,8 +55,15 @@ public sealed partial class MainVm
         HasCanaryDefinition &&
         !HasCanaryFingerprint;
 
+    public bool NeedsArtemisFingerprint =>
+        GameList.SelGame is { InR3: true } selected &&
+        Preview.NeedsArtemisVerification &&
+        selected.Game.PpuList.Count == 0 &&
+        selected.Game.HCanPpuList.Count == 0;
+
     public bool ShowFingerprintCaptureAction =>
-        NeedsCanaryFingerprint;
+        NeedsCanaryFingerprint ||
+        NeedsArtemisFingerprint;
 
     public bool ShowFingerprintCaptureStatus =>
         HasCanaryDefinition ||
@@ -106,13 +114,56 @@ public sealed partial class MainVm
                _install is not null &&
                GameList.SelGame is not null &&
                File.Exists(_install.ExePath) &&
-               NeedsCanaryFingerprint &&
+               ShowFingerprintCaptureAction &&
                !IsBusy &&
                !RunUi &&
                !IsFingerprintCaptureRunning;
     }
 
-    private async Task CaptureFingerprintAsync()
+    private bool CanReverifyFingerprint()
+    {
+        return !_disposed &&
+               _install is not null &&
+               GameList.SelGame is not null &&
+               File.Exists(_install.ExePath) &&
+               ShowCanaryReverificationAction &&
+               !IsBusy;
+    }
+
+    private Task CaptureFingerprintAsync()
+    {
+        if (NeedsCanaryFingerprint)
+        {
+            return RunFingerprintCaptureAsync(
+                CanaryExpectation(),
+                replaceExisting: false);
+        }
+
+        return NeedsArtemisFingerprint
+            ? RunFingerprintCaptureAsync(
+                CanaryHashExpectation.Empty,
+                replaceExisting: false)
+            : Task.CompletedTask;
+    }
+
+    private Task ReverifyFingerprintAsync()
+    {
+        if (!CanReverifyFingerprint() ||
+            !_confirm(
+                UiText.GetText("PatchReadiness.ReverifyConfirm"),
+                UiText.GetText("PatchReadiness.ReverifyAction")))
+        {
+            return Task.CompletedTask;
+        }
+
+        return RunFingerprintCaptureAsync(
+            CanaryExpectation(),
+            replaceExisting: true);
+    }
+
+    private async Task RunFingerprintCaptureAsync(
+        CanaryHashExpectation expectation,
+        bool replaceExisting)
     {
         var install = _install;
         var selectedGame = GameList.SelGame;
@@ -120,14 +171,6 @@ public sealed partial class MainVm
         {
             return;
         }
-
-        var expectation = CanaryExpectation();
-        if (!expectation.HasTargets)
-        {
-            return;
-        }
-
-        const bool replaceExisting = false;
 
         var game = selectedGame.Game;
         var operation = BeginFingerprintCapture();
@@ -355,11 +398,13 @@ public sealed partial class MainVm
         OnChange(nameof(HasCanaryFingerprint));
         OnChange(nameof(HasUnmatchedCanaryFingerprint));
         OnChange(nameof(NeedsCanaryFingerprint));
+        OnChange(nameof(NeedsArtemisFingerprint));
         OnChange(nameof(ShowFingerprintCaptureAction));
         OnChange(nameof(ShowFingerprintCaptureStatus));
         OnChange(nameof(FingerprintCaptureStatus));
         OnPatchPresentationChanged();
         FingerprintCaptureCmd.RaiseCan();
+        FingerprintReverifyCmd.RaiseCan();
     }
 
     private string CaptureErrorText()

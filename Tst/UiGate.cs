@@ -1137,9 +1137,18 @@ internal static class UiGate
         // sentence and the title carry no direction. Restoring only that card
         // and its template reproduces 1007/f960e24c...; no existing entry
         // changed or was removed.
-        const int expectedCount = 1009;
+        //
+        // The Artemis launch-and-capture panel (Ctrl/CheatPatchView.xaml,
+        // ShowArtemisVerificationPanel) mirrors the Canary verification card
+        // and adds exactly four entries, 1009 -> 1013: FlowDirection={DynamicResource
+        // App.FlowDirection} on its Border and Grid, TextAlignment={DynamicResource
+        // App.TextAlignment} on its text and TextBlock.TextAlignment=Center on
+        // its button. The panel sits first in the view, so later
+        // CheatPatchView ordinals shift; an ordinal-free diff against
+        // 1009/20f2b0e3... shows only those four added entries.
+        const int expectedCount = 1013;
         const string expectedSha256 =
-            "20f2b0e35391568fccc20fdb48de1c13ddec349d9f2ebce5bb7224640b3a5378";
+            "7930e3c54472acead8fff6dae611577aa99f71c3fb0efe32b3c972daf84b7169";
         var propertyNames = new HashSet<string>(
             [
                 "FlowDirection",

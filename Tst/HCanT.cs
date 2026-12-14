@@ -49,6 +49,8 @@ internal static class HCanTst
         DiscoveryStore_Hardening();
         Launch_All();
         Capture_All().GetAwaiter().GetResult();
+        Capture_ClosesOnPpuHash().GetAwaiter().GetResult();
+        Capture_RealOwnershipGuard().GetAwaiter().GetResult();
         Vld_All();
         Yaml_All();
         Imp_Edit();
@@ -1204,7 +1206,7 @@ internal static class HCanTst
         Assert(
             GameFingerprintCaptureOptions.Default.StartupStabilityDelay ==
             TimeSpan.FromMinutes(1),
-            "Automatic executable-hash discovery must keep the selected game running for one minute before closing RPCS3 and reading RPCS3.log.");
+            "SPU-only Canary discovery must keep the selected game running for one minute before closing RPCS3 and reading RPCS3.log.");
 
         const string oldPpu = "3333333333333333333333333333333333333333";
         const string ppu = "4444444444444444444444444444444444444444";
@@ -1378,6 +1380,299 @@ internal static class HCanTst
         finally
         {
             Directory.Delete(temp, recursive: true);
+        }
+    }
+
+    private static async Task Capture_ClosesOnPpuHash()
+    {
+        const string ppu = "5555555555555555555555555555555555555555";
+        const string spu = "6666666666666666666666666666666666666666";
+        var temp = NewTemp();
+        try
+        {
+            var root = Path.Combine(temp, "RPCS3 Fast Capture");
+            var logDir = Path.Combine(root, "log");
+            var logPath = Path.Combine(logDir, "RPCS3.log");
+            var exePath = Path.Combine(root, "rpcs3.exe");
+            var gamePath = Path.Combine(temp, "games", "BLUS30001");
+            Directory.CreateDirectory(logDir);
+            Directory.CreateDirectory(gamePath);
+            Directory.CreateDirectory(Path.Combine(root, "config"));
+            Directory.CreateDirectory(Path.Combine(root, "patches"));
+            File.WriteAllBytes(exePath, []);
+            File.WriteAllText(logPath, $"SYS: RPCS3 started{Environment.NewLine}");
+
+            var install = new Rpcs3InstallDescriptor(
+                root,
+                exePath,
+                Path.Combine(root, "config"),
+                Path.Combine(root, "config", "custom_configs"),
+                Path.Combine(root, "patches"),
+                Path.Combine(root, "config", "patch_config.yml"),
+                root);
+            var game = new Rpcs3GameDescriptor(
+                "BLUS30001",
+                "Fast Capture Game",
+                gamePath,
+                "01.00",
+                null,
+                null);
+
+            void WriteBootLog() => File.AppendAllText(
+                logPath,
+                $"SYS: Serial: {game.Serial}{Environment.NewLine}" +
+                $"SYS: App version: {game.Version}{Environment.NewLine}" +
+                $"ppu_loader: PPU executable hash: PPU-{ppu}{Environment.NewLine}");
+
+            var ppuController = new FakeCaptureProcessController
+            {
+                StartupReadyAfterChecks = int.MaxValue,
+                OnAttach = WriteBootLog
+            };
+            var ppuCapture = new GameFingerprintCaptureUseCase(
+                new HashEvidenceUseCase(
+                    new HCanHashDiscoveryService(),
+                    new HCanDiscoveryStore(
+                        Path.Combine(temp, "fast-state.json")),
+                    new FakeProcessProbe()),
+                new GameLaunchUseCase(
+                    new Rpcs3BootPathResolver(),
+                    new FakeGameProcessLauncher()),
+                ppuController,
+                new GameFingerprintCaptureOptions(
+                    Timeout: TimeSpan.FromSeconds(30),
+                    PollInterval: TimeSpan.FromMilliseconds(1),
+                    StartupStabilityDelay: TimeSpan.FromHours(1),
+                    GracefulCloseTimeout: TimeSpan.FromMilliseconds(1),
+                    PostExitLogDelay: TimeSpan.Zero));
+
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var ppuResult = await ppuCapture.CaptureAsync(
+                install,
+                game,
+                CanaryHashExpectation.Empty);
+            timer.Stop();
+
+            Assert(
+                ppuResult.Succeeded &&
+                ppuResult.Evidence is { Code: HashReadCode.Found, IsSaved: true } &&
+                ppuResult.Evidence.Hashes.Any(item =>
+                    item.Kind == HashKind.Ppu &&
+                    item.Value == ppu) &&
+                ppuController.StopCalls == 1 &&
+                !ppuController.Running &&
+                timer.Elapsed < TimeSpan.FromSeconds(20),
+                "Artemis and PPU capture must close the owned RPCS3 process as soon as the selected game's PPU hash is in RPCS3.log, without waiting for the startup window or the SPU stability delay.");
+
+            const string newPpu = "7777777777777777777777777777777777777777";
+            File.WriteAllText(logPath, $"SYS: RPCS3 started{Environment.NewLine}");
+            var reverifyEvidence = new HashEvidenceUseCase(
+                new HCanHashDiscoveryService(),
+                new HCanDiscoveryStore(
+                    Path.Combine(temp, "fast-state.json")),
+                new FakeProcessProbe());
+            var reverifyController = new FakeCaptureProcessController
+            {
+                StartupReadyAfterChecks = int.MaxValue,
+                OnAttach = () => File.AppendAllText(
+                    logPath,
+                    $"SYS: Serial: {game.Serial}{Environment.NewLine}" +
+                    $"SYS: App version: {game.Version}{Environment.NewLine}" +
+                    $"ppu_loader: PPU executable hash: PPU-{newPpu}{Environment.NewLine}")
+            };
+            var reverify = new GameFingerprintCaptureUseCase(
+                reverifyEvidence,
+                new GameLaunchUseCase(
+                    new Rpcs3BootPathResolver(),
+                    new FakeGameProcessLauncher()),
+                reverifyController,
+                new GameFingerprintCaptureOptions(
+                    Timeout: TimeSpan.FromSeconds(30),
+                    PollInterval: TimeSpan.FromMilliseconds(1),
+                    StartupStabilityDelay: TimeSpan.FromHours(1),
+                    GracefulCloseTimeout: TimeSpan.FromMilliseconds(1),
+                    PostExitLogDelay: TimeSpan.Zero));
+
+            var reverifyResult = await reverify.CaptureAsync(
+                install,
+                game,
+                new CanaryHashExpectation([newPpu], []),
+                replaceExisting: true);
+            var reloaded = reverifyEvidence.LoadSaved(install, game);
+
+            Assert(
+                reverifyResult.Succeeded &&
+                reverifyController.StopCalls == 1 &&
+                reloaded.Hashes.Any(item =>
+                    item.Kind == HashKind.Ppu &&
+                    item.Value == newPpu) &&
+                reloaded.Hashes.All(item => item.Value != ppu),
+                "Confirmed Canary reverification must relaunch, close on the new PPU hash, and replace the saved fingerprint.");
+
+            // A reverification that never logs a PPU hash (timeout) or is
+            // cancelled must stop the owned process and keep the saved
+            // fingerprint: the binding is replaced only after a new PPU read.
+            async Task<(GameFingerprintCaptureResult Result, FakeCaptureProcessController Controller)> FailedReverify(
+                Action? onAttach,
+                TimeSpan timeout,
+                CancellationToken cancellationToken)
+            {
+                File.WriteAllText(logPath, $"SYS: RPCS3 started{Environment.NewLine}");
+                var controller = new FakeCaptureProcessController
+                {
+                    StartupReadyAfterChecks = int.MaxValue,
+                    OnAttach = onAttach
+                };
+                var capture = new GameFingerprintCaptureUseCase(
+                    new HashEvidenceUseCase(
+                        new HCanHashDiscoveryService(),
+                        new HCanDiscoveryStore(
+                            Path.Combine(temp, "fast-state.json")),
+                        new FakeProcessProbe()),
+                    new GameLaunchUseCase(
+                        new Rpcs3BootPathResolver(),
+                        new FakeGameProcessLauncher()),
+                    controller,
+                    new GameFingerprintCaptureOptions(
+                        Timeout: timeout,
+                        PollInterval: TimeSpan.FromMilliseconds(1),
+                        StartupStabilityDelay: TimeSpan.FromHours(1),
+                        GracefulCloseTimeout: TimeSpan.FromMilliseconds(1),
+                        PostExitLogDelay: TimeSpan.Zero));
+                var result = await capture.CaptureAsync(
+                    install,
+                    game,
+                    new CanaryHashExpectation(["8888888888888888888888888888888888888888"], []),
+                    replaceExisting: true,
+                    cancellationToken: cancellationToken);
+                return (result, controller);
+            }
+
+            bool KeepsNewPpu()
+            {
+                var saved = reverifyEvidence.LoadSaved(install, game);
+                return saved.Hashes.Count(item => item.Kind == HashKind.Ppu) == 1 &&
+                       saved.Hashes.Any(item => item.Kind == HashKind.Ppu && item.Value == newPpu);
+            }
+
+            var timedOut = await FailedReverify(
+                onAttach: () => File.AppendAllText(
+                    logPath,
+                    $"SYS: Serial: {game.Serial}{Environment.NewLine}"),
+                timeout: TimeSpan.FromMilliseconds(300),
+                CancellationToken.None);
+            Assert(
+                !timedOut.Result.Succeeded &&
+                timedOut.Result.Error == GameFingerprintCaptureError.TimedOut &&
+                timedOut.Controller.StopCalls == 1 &&
+                !timedOut.Controller.Running &&
+                KeepsNewPpu(),
+                "A reverification that never logs a new PPU hash must time out, stop the owned RPCS3 process, and keep the previously saved fingerprint.");
+
+            using (var cancel = new CancellationTokenSource())
+            {
+                var cancelled = await FailedReverify(
+                    onAttach: cancel.Cancel,
+                    timeout: TimeSpan.FromSeconds(30),
+                    cancel.Token);
+                Assert(
+                    !cancelled.Result.Succeeded &&
+                    cancelled.Result.Error == GameFingerprintCaptureError.Cancelled &&
+                    cancelled.Controller.StopCalls == 1 &&
+                    !cancelled.Controller.Running &&
+                    KeepsNewPpu(),
+                    "A cancelled reverification must stop the owned RPCS3 process and keep the previously saved fingerprint.");
+            }
+
+            File.WriteAllText(logPath, $"SYS: RPCS3 started{Environment.NewLine}");
+            var spuController = new FakeCaptureProcessController
+            {
+                StartupReadyAfterChecks = int.MaxValue,
+                OnAttach = WriteBootLog
+            };
+            var spuCapture = new GameFingerprintCaptureUseCase(
+                new HashEvidenceUseCase(
+                    new HCanHashDiscoveryService(),
+                    new HCanDiscoveryStore(
+                        Path.Combine(temp, "spu-state.json")),
+                    new FakeProcessProbe()),
+                new GameLaunchUseCase(
+                    new Rpcs3BootPathResolver(),
+                    new FakeGameProcessLauncher()),
+                spuController,
+                new GameFingerprintCaptureOptions(
+                    Timeout: TimeSpan.FromMilliseconds(300),
+                    PollInterval: TimeSpan.FromMilliseconds(1),
+                    StartupStabilityDelay: TimeSpan.FromHours(1),
+                    GracefulCloseTimeout: TimeSpan.FromMilliseconds(1),
+                    PostExitLogDelay: TimeSpan.Zero));
+
+            var spuResult = await spuCapture.CaptureAsync(
+                install,
+                game,
+                new CanaryHashExpectation([], [spu]));
+
+            Assert(
+                !spuResult.Succeeded &&
+                spuResult.Error == GameFingerprintCaptureError.TimedOut &&
+                spuController.StopCalls == 1,
+                "SPU-only Canary capture must not close RPCS3 on the PPU hash alone; it keeps the stability window for SPU hashes.");
+        }
+        finally
+        {
+            Directory.Delete(temp, recursive: true);
+        }
+    }
+
+    // The real controller must never stop a process whose identity (executable
+    // path and start time) is not the one R3Config launched. A harmless child
+    // process stands in for "an RPCS3 session R3Config did not create".
+    private static async Task Capture_RealOwnershipGuard()
+    {
+        var ping = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.System),
+            "PING.EXE");
+        using var other = System.Diagnostics.Process.Start(
+            new System.Diagnostics.ProcessStartInfo(ping, "-n 120 127.0.0.1")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true
+            }) ?? throw new InvalidOperationException("The stand-in process did not start.");
+        try
+        {
+            var controller = new Rpcs3OwnedProcessController();
+            var started = other.StartTime.ToUniversalTime();
+            var foreignExe = Path.Combine(Path.GetTempPath(), "R3ConfigNotLaunched", "rpcs3.exe");
+
+            var wrongPath = await controller.StopAsync(
+                foreignExe, other.Id, started, TimeSpan.FromMilliseconds(50), CancellationToken.None);
+            var wrongStart = await controller.StopAsync(
+                ping, other.Id, started.AddSeconds(10), TimeSpan.FromMilliseconds(50), CancellationToken.None);
+            other.Refresh();
+
+            Assert(
+                wrongPath.Stopped && !wrongPath.Forced &&
+                wrongStart.Stopped && !wrongStart.Forced &&
+                !other.HasExited &&
+                !controller.TryAttach(foreignExe, other.Id, out _) &&
+                !controller.IsRunning(ping, other.Id, started.AddSeconds(10)),
+                "The owned-process controller must leave a process alone when its executable path or start time is not the launched identity.");
+
+            // Positive control: the matching identity is stopped. A windowless
+            // process cannot take the graceful close, so the stop is forced.
+            var owned = await controller.StopAsync(
+                ping, other.Id, started, TimeSpan.FromMilliseconds(200), CancellationToken.None);
+            Assert(
+                owned.Stopped && owned.Forced && other.WaitForExit(5000),
+                "The owned-process controller must stop the launched identity, forcing it only after the graceful close is unavailable.");
+        }
+        finally
+        {
+            if (!other.HasExited)
+            {
+                other.Kill();
+            }
         }
     }
 
@@ -3273,6 +3568,8 @@ internal static class HCanTst
 
         public Action? BeforeStop { get; init; }
 
+        public Action? OnAttach { get; init; }
+
         private bool StartupReadyNotified { get; set; }
 
         public bool TryAttach(
@@ -3282,6 +3579,7 @@ internal static class HCanTst
         {
             AttachCalls++;
             processStartedUtc = DateTime.UtcNow;
+            OnAttach?.Invoke();
             return Running && processId > 0;
         }
 

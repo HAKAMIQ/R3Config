@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+* Fingerprint capture closes RPCS3 as soon as the selected game's PPU executable hash appears in RPCS3.log, instead of keeping the game running for one more minute. Canary patches that only target SPU hashes still keep the one-minute window.
+* Artemis cheats show "Launch game to verify" when the game's PPU executable hash is unknown, so the hash can be captured and the cheats verified without a manual RPCS3 run.
+* "Verify fingerprint again" on a Canary fingerprint mismatch now works: after confirmation it relaunches the game and replaces the saved fingerprint. Its panel was hidden and the button was always disabled before; it is now hidden only while RPCS3 is running or a capture is in progress.
+
 ## 0.1.1
 
 ### Fixes

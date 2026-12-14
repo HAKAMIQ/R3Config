@@ -799,13 +799,24 @@ internal static partial class Program
             !mainWindowXaml.Contains(
                 "FingerprintCaptureCmd",
                 StringComparison.Ordinal),
-            "Expected Canary executable-hash discovery to appear only inside the Canary surface without a global fingerprint control.");
+            "Expected Canary executable-hash discovery to appear only inside the Canary and Artemis surfaces without a global fingerprint control.");
+        Assert(
+            cheatView.Contains("Command=\"{Binding FingerprintCaptureCmd}\"", StringComparison.Ordinal) &&
+            cheatView.Contains("ShowArtemisVerificationAction", StringComparison.Ordinal) &&
+            cheatView.Contains("Text=\"{Binding ArtemisVerificationText}\"", StringComparison.Ordinal) &&
+            fingerprintCaptureCode.Contains("NeedsArtemisFingerprint", StringComparison.Ordinal) &&
+            fingerprintCaptureCode.Contains("if (ppuHashLogged && !waitForSpu)", StringComparison.Ordinal),
+            "Expected Artemis cheats to offer the same launch-and-capture action, and capture to close RPCS3 as soon as the selected game's PPU hash is logged.");
+        Assert(
+            canaryView.Contains("Command=\"{Binding FingerprintReverifyCmd}\"", StringComparison.Ordinal) &&
+            fingerprintCaptureCode.Contains("PatchReadiness.ReverifyConfirm", StringComparison.Ordinal) &&
+            fingerprintCaptureCode.Contains("replaceExisting: true", StringComparison.Ordinal) &&
+            fingerprintCaptureCode.Contains("HasCanaryMismatchToReverify ||", StringComparison.Ordinal) &&
+            fingerprintCaptureCode.Contains("!RunUi &&", StringComparison.Ordinal),
+            "Expected the Canary mismatch panel to stay visible and its reverify button to confirm before replacing the saved fingerprint, hidden instead of disabled while RPCS3 runs.");
         Assert(
             fingerprintCaptureCode.Contains(
                 "NeedsCanaryFingerprint &&",
-                StringComparison.Ordinal) &&
-            !fingerprintCaptureCode.Contains(
-                "PatchReadiness.ReverifyConfirm",
                 StringComparison.Ordinal) &&
             fingerprintCaptureCode.Contains(
                 "TimeSpan.FromMinutes(1)",
@@ -822,7 +833,7 @@ internal static partial class Program
             fingerprintCaptureCode.Contains(
                 "SessionOffset(",
                 StringComparison.Ordinal),
-            "Expected Canary hash discovery to be a one-time local capture whose one-minute timer starts only after a fresh selected-game PPU executable hash is present in the current RPCS3 log session.");
+            "Expected hash discovery to be a one-time local capture that reads a fresh selected-game PPU executable hash from the current RPCS3 log session, keeping the one-minute window only for SPU-only Canary targets.");
         Assert(
             cheatView.Contains("Preview.ChtEmptyText", StringComparison.Ordinal) &&
             !patchView.Contains("Patch.Launch.BootRecommended", StringComparison.Ordinal),
@@ -866,7 +877,7 @@ internal static partial class Program
             !fingerprintCaptureCode.Contains(
                 "RediscoverCmd = new RelayCmd(\n            LaunchGame",
                 StringComparison.Ordinal),
-            "Expected every saved selected-game PPU binding to remain immutable until the user explicitly deletes it without a catalog-driven replacement path.");
+            "Expected every saved selected-game PPU binding to remain unchanged until the user deletes it or confirms reverification, without a catalog-driven replacement path.");
         Assert(
             fingerprintCaptureCode.Contains(
                 "GameFingerprintCaptureStage",

@@ -259,6 +259,7 @@ public sealed class GameFingerprintCaptureUseCase
 
             var totalTimer = Stopwatch.StartNew();
             Stopwatch? startupStableTimer = null;
+            var waitForSpu = NeedsSpuWindow(expectation);
             Report(progress, GameFingerprintCaptureStage.WaitingForGameStart);
 
             while (true)
@@ -296,14 +297,22 @@ public sealed class GameFingerprintCaptureUseCase
                         session.Rpcs3ExecutablePath,
                         session.ProcessId,
                         session.StartedUtc);
-                var selectedGameBooted =
-                    processReady &&
+                var ppuHashLogged =
                     await Task.Run(
                             () => _hashEvidence.IsSelectedGameBooted(
                                 session,
                                 cancellationToken),
                             cancellationToken)
                         .ConfigureAwait(false);
+
+                if (ppuHashLogged && !waitForSpu)
+                {
+                    break;
+                }
+
+                var selectedGameBooted =
+                    processReady &&
+                    ppuHashLogged;
 
                 if (!selectedGameBooted)
                 {
@@ -468,6 +477,13 @@ public sealed class GameFingerprintCaptureUseCase
         return GameFingerprintCaptureResult.Fail(
             error,
             launch.Detail);
+    }
+
+    private static bool NeedsSpuWindow(
+        CanaryHashExpectation expectation)
+    {
+        return expectation.PpuHashes.Count == 0 &&
+               expectation.SpuHashes.Count > 0;
     }
 
     private static bool HasPpu(HashRead read)

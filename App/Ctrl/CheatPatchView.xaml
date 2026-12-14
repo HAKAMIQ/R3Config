@@ -26,11 +26,52 @@
           VerticalAlignment="Stretch">
 
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <Border Grid.Row="0"
+                Background="{DynamicResource Status.WarningSurface}"
+                BorderBrush="{DynamicResource Status.Warning}"
+                BorderThickness="{StaticResource Stroke.Thickness.Default}"
+                CornerRadius="{StaticResource Radius.Medium}"
+                Padding="10,7"
+                Margin="0,0,0,10"
+                FlowDirection="{DynamicResource App.FlowDirection}"
+                HorizontalAlignment="Stretch"
+                Visibility="{Binding ShowArtemisVerificationPanel,
+                                     Converter={StaticResource BoolToVisibilityConverter}}">
+            <Grid FlowDirection="{DynamicResource App.FlowDirection}"
+                  HorizontalAlignment="Stretch">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0"
+                           Text="{Binding ArtemisVerificationText}"
+                           Style="{StaticResource PatLocalizedSubtitleText}"
+                           Foreground="{DynamicResource Text.Primary}"
+                           TextAlignment="{DynamicResource App.TextAlignment}"
+                           HorizontalAlignment="Stretch"
+                           VerticalAlignment="Center"
+                           TextWrapping="Wrap" />
+
+                <Button Grid.Column="2"
+                        Content="{lang:TextExt Key=PatchReadiness.VerifyAction}"
+                        Style="{StaticResource PatReadinessPrimaryButton}"
+                        Command="{Binding FingerprintCaptureCmd}"
+                        AutomationProperties.Name="{lang:TextExt Key=PatchReadiness.VerifyAction}"
+                        VerticalAlignment="Center"
+                        TextBlock.TextAlignment="Center"
+                        Visibility="{Binding ShowArtemisVerificationAction,
+                                             Converter={StaticResource BoolToVisibilityConverter}}" />
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="1"
                 Style="{StaticResource PatResultSurface}"
                 MinHeight="160"
                 HorizontalAlignment="Stretch"
@@ -87,7 +128,7 @@
         </Border>
 
         <Grid x:Name="ChtActions"
-              Grid.Row="1"
+              Grid.Row="2"
               FlowDirection="{DynamicResource App.FlowDirection}"
               HorizontalAlignment="Stretch"
               VerticalAlignment="Bottom"

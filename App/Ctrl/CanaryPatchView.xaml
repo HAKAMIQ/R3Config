@@ -209,7 +209,7 @@
                 <Button Grid.Column="2"
                         Content="{lang:TextExt Key=PatchReadiness.ReverifyAction}"
                         Style="{StaticResource PatReadinessPrimaryButton}"
-                        Command="{Binding FingerprintCaptureCmd}"
+                        Command="{Binding FingerprintReverifyCmd}"
                         VerticalAlignment="Center"
                         TextBlock.TextAlignment="Center"
                         Visibility="{Binding ShowCanaryReverificationAction,
