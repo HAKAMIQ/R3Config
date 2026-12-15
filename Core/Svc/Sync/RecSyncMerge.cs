@@ -132,6 +132,8 @@ public static class RecSyncMerge
         }
         else
         {
+            // A serial missing from one side has no settings there.
+            var none = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var serial in prev.Keys.Union(cur.Keys, StringComparer.Ordinal))
             {
                 if (partial.Contains(serial))
@@ -139,24 +141,19 @@ public static class RecSyncMerge
                     continue;
                 }
 
-                prev.TryGetValue(serial, out var oldSettings);
-                cur.TryGetValue(serial, out var newSettings);
-                if (oldSettings is not null && IsPartial(oldSettings))
+                var oldSettings = prev.GetValueOrDefault(serial) ?? none;
+                var newSettings = cur.GetValueOrDefault(serial) ?? none;
+                if (IsPartial(oldSettings))
                 {
                     // Nothing of a partial config was applied, so compare the
                     // now complete config as new rather than as unchanged.
-                    oldSettings = null;
+                    oldSettings = none;
                 }
 
-                var paths = (oldSettings?.Keys ?? Enumerable.Empty<string>())
-                    .Union(newSettings?.Keys ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
-
-                foreach (var path in paths)
+                foreach (var path in oldSettings.Keys.Union(newSettings.Keys, StringComparer.Ordinal))
                 {
-                    string? previous = null;
-                    string? current = null;
-                    oldSettings?.TryGetValue(path, out previous);
-                    newSettings?.TryGetValue(path, out current);
+                    var previous = oldSettings.GetValueOrDefault(path);
+                    var current = newSettings.GetValueOrDefault(path);
                     if (string.Equals(previous, current, StringComparison.Ordinal))
                     {
                         continue;
@@ -179,11 +176,13 @@ public static class RecSyncMerge
                             continue;
                         }
 
+                        // A non-null base value means the serial is in the
+                        // baseline, so the effective catalog has it too.
                         if (baseValue is null)
                         {
                             overrides.Remove(id);
                         }
-                        else if (before.ContainsKey(serial))
+                        else
                         {
                             overrides[id] = new RecSyncOverride(serial, section, key, null, revision, now);
                         }
