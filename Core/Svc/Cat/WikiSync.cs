@@ -189,6 +189,15 @@ public sealed partial class WikiSvc
         targets.TryAdd("Video\0Relaxed ZCULL Sync", "zcull accuracy");
         targets.TryAdd("Video\0Accurate ZCULL stats", "zcull accuracy");
 
+        // Config API keys the Wiki settings template does not carry. Their keys
+        // here are their RPCS3 YAML names; they are written only when the
+        // installed build declares them (Rpcs3SettingSupport).
+        targets.TryAdd("VFS\0Emulate HDD Read Speed", "emulate hdd read speed");
+        targets.TryAdd("VFS\0Emulate BD-ROM Read Speed", "emulate bd-rom read speed");
+        targets.TryAdd("Video\0Disable Blit Engine Upscaling", "disable blit engine upscaling");
+        targets.TryAdd("Core\0MFC Commands Shuffling Limit", "mfc commands shuffling limit");
+        targets.TryAdd("Core\0SPU MMIO Delay Enabled", "spu mmio delay enabled");
+
         return targets;
     }
 }

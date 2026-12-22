@@ -272,65 +272,22 @@ public sealed class CfgWrite(
         string path,
         string text)
     {
-        var directory = Path.GetDirectoryName(path)!;
-        var tempPath = Path.Combine(
-            directory,
-            $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
-
-        try
+        AtomicFile.Write(path, Utf8Bom.GetBytes(text), AtomicCommit.Replace, staged =>
         {
-            using (var stream = new FileStream(
-                       tempPath,
-                       FileMode.CreateNew,
-                       FileAccess.Write,
-                       FileShare.None,
-                       bufferSize: 16 * 1024,
-                       FileOptions.WriteThrough))
-            using (var writer = new StreamWriter(
-                       stream,
-                       Utf8Bom,
-                       bufferSize: 16 * 1024,
-                       leaveOpen: true))
-            {
-                writer.Write(text);
-                writer.Flush();
-                stream.Flush(flushToDisk: true);
-            }
-
             StagedFileGuard.Validate(
-                tempPath,
+                staged,
                 path,
                 "patch config");
             VldText(
                 R3Bound.ReadUtf8(
-                    tempPath,
+                    staged,
                     R3Limits.PatCfgBy,
                     "staged patch_config.yml"));
             StagedFileGuard.Validate(
-                tempPath,
+                staged,
                 path,
                 "patch config");
-
-            if (File.Exists(path))
-            {
-                File.Replace(
-                    tempPath,
-                    path,
-                    destinationBackupFileName: null,
-                    ignoreMetadataErrors: true);
-            }
-            else
-            {
-                File.Move(tempPath, path);
-            }
-        }
-        finally
-        {
-            if (File.Exists(tempPath))
-            {
-                File.Delete(tempPath);
-            }
-        }
+        });
     }
 }
 

@@ -81,6 +81,11 @@ public sealed record Rpcs3RuntimeBuild(
     string? Architecture,
     Rpcs3BuildIdentityState Confidence)
 {
+    // True when the log the identity was read from is older than the install's
+    // rpcs3.exe (or the exe cannot be dated): the exe may be another build.
+    // Only build-gated config keys read it (Rpcs3SettingSupport).
+    public bool IdentityPredatesExe { get; init; }
+
     public bool IsExact =>
         Confidence == Rpcs3BuildIdentityState.Exact &&
         BuildNumber is > 0 &&

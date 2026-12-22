@@ -47,6 +47,7 @@ public sealed class ConfigApplyService
             plan.CfgPath,
             expectedState);
         ValidateReviewedValues(plan, changes);
+        Rpcs3SettingSupport.EnsureWritable(changes, plan.RuntimeBuild);
         PatchFileTransactionService.ValidateExpectedState(
             plan.CfgPath,
             expectedState);

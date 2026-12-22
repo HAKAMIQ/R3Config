@@ -65,8 +65,6 @@ public static class UiPrefs
 
     internal static void SaveLang(string lang, string? filePath)
     {
-        string? tempPath = null;
-
         try
         {
             var path = filePath ?? GetPath();
@@ -84,31 +82,7 @@ public static class UiPrefs
                 Lang = UiText.NormLang(lang)
             };
 
-            tempPath = Path.Combine(
-                directory,
-                $".{FileName}.{Guid.NewGuid():N}.tmp");
-
-            using (var stream = new FileStream(
-                       tempPath,
-                       FileMode.CreateNew,
-                       FileAccess.Write,
-                       FileShare.None,
-                       bufferSize: 16 * 1024,
-                       FileOptions.WriteThrough))
-            {
-                JsonSerializer.Serialize(
-                    stream,
-                    prefs,
-                    JsonOpt);
-                stream.Flush(flushToDisk: true);
-            }
-
-            File.Move(
-                tempPath,
-                path,
-                overwrite: true);
-
-            tempPath = null;
+            AtomicFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(prefs, JsonOpt), AtomicCommit.Move);
         }
         catch (Exception ex) when (
             ex is IOException or
@@ -116,11 +90,6 @@ public static class UiPrefs
             JsonException or
             NotSupportedException)
         {
-            if (!string.IsNullOrWhiteSpace(tempPath))
-            {
-                TryDel(tempPath);
-            }
-
             Trace.TraceWarning(
                 $"R3Config UI preferences save failed: {ex.Message}");
         }
@@ -135,20 +104,6 @@ public static class UiPrefs
             root,
             "R3Config",
             FileName);
-    }
-
-    private static void TryDel(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch
-        {
-        }
     }
 
     private sealed class PrefData

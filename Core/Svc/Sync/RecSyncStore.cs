@@ -268,45 +268,23 @@ public sealed partial class RecSyncStore
         return false;
     }
 
-    private void WriteReplace(
+    private static void WriteReplace(
         string target,
         string? backup,
         byte[] payload,
         bool keepBackup,
         CancellationToken cancellationToken)
     {
-        var temp = System.IO.Path.Combine(
-            _directory,
-            $".{System.IO.Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp");
+        var keep = keepBackup && backup is not null && File.Exists(target) && TryRead(target, out _, out _) is not null;
 
-        try
-        {
-            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.WriteThrough))
-            {
-                stream.Write(payload);
-                stream.Flush(flushToDisk: true);
-            }
-
-            // Cancellation is honoured up to this point; the commit below is
-            // a single replace, so a cancelled save leaves the old store.
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (keepBackup && backup is not null && File.Exists(target) && TryRead(target, out _, out _) is not null)
-            {
-                File.Replace(temp, target, backup, ignoreMetadataErrors: true);
-            }
-            else
-            {
-                File.Move(temp, target, overwrite: true);
-            }
-        }
-        finally
-        {
-            if (File.Exists(temp))
-            {
-                File.Delete(temp);
-            }
-        }
+        // Cancellation is honoured up to the commit, a single replace, so a
+        // cancelled save leaves the old store.
+        AtomicFile.Write(
+            target,
+            payload,
+            keep ? AtomicCommit.Replace : AtomicCommit.Move,
+            _ => cancellationToken.ThrowIfCancellationRequested(),
+            keep ? backup : null);
     }
 
     private void DeleteTemporaryFiles()

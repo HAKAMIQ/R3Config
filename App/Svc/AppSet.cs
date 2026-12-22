@@ -255,59 +255,25 @@ public sealed class SetSvc
 
     private void SaveLocked(AppSet settings)
     {
-        string? tempPath = null;
-
-        try
+        var directory = Path.GetDirectoryName(_setPath);
+        if (string.IsNullOrWhiteSpace(directory))
         {
-            var directory = Path.GetDirectoryName(_setPath);
-            if (string.IsNullOrWhiteSpace(directory))
-            {
-                throw new InvalidDataException(
-                    "R3Config settings directory is unavailable.");
-            }
-
-            Directory.CreateDirectory(directory);
-
-            var payload = JsonSerializer.SerializeToUtf8Bytes(
-                settings,
-                JsonOpt);
-            if (payload.LongLength > MaxSettingsBytes)
-            {
-                throw new InvalidDataException(
-                    $"R3Config settings exceed the {MaxSettingsBytes}-byte output limit.");
-            }
-
-            var destinationName = Path.GetFileName(_setPath);
-            tempPath = Path.Combine(
-                directory,
-                $".{destinationName}.{Guid.NewGuid():N}.tmp");
-
-            using (var stream = new FileStream(
-                       tempPath,
-                       FileMode.CreateNew,
-                       FileAccess.Write,
-                       FileShare.None,
-                       bufferSize: 16 * 1024,
-                       FileOptions.WriteThrough))
-            {
-                stream.Write(payload);
-                stream.Flush(flushToDisk: true);
-            }
-
-            File.Move(
-                tempPath,
-                _setPath,
-                overwrite: true);
-
-            tempPath = null;
+            throw new InvalidDataException(
+                "R3Config settings directory is unavailable.");
         }
-        finally
+
+        Directory.CreateDirectory(directory);
+
+        var payload = JsonSerializer.SerializeToUtf8Bytes(
+            settings,
+            JsonOpt);
+        if (payload.LongLength > MaxSettingsBytes)
         {
-            if (tempPath is not null)
-            {
-                TryDeleteTemp(tempPath);
-            }
+            throw new InvalidDataException(
+                $"R3Config settings exceed the {MaxSettingsBytes}-byte output limit.");
         }
+
+        AtomicFile.Write(_setPath, payload, AtomicCommit.Move);
     }
 
     private T ExecuteLocked<T>(Func<T> action)
@@ -507,20 +473,5 @@ public sealed class SetSvc
             Encoding.UTF8.GetBytes(canonical));
 
         return MutexPrefix + Convert.ToHexString(digest);
-    }
-
-    private static void TryDeleteTemp(string path)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (
-            ex is IOException or
-            UnauthorizedAccessException)
-        {
-            Trace.TraceWarning(
-                $"R3Config temporary settings cleanup failed: {ex.Message}");
-        }
     }
 }

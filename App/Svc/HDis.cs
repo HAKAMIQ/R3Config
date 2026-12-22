@@ -124,12 +124,18 @@ public sealed class Rpcs3ProcessProbe : IRpcs3ProcessProbe
                 return false;
             }
 
-            var actualPath = process.MainModule?.FileName;
+            return ProcessImagePath.Compare(process, expectedPath) switch
+            {
+                ProcessImageMatch.Match => true,
+                ProcessImageMatch.Mismatch => false,
 
-            return !string.IsNullOrWhiteSpace(actualPath) &&
-                   Path.GetFullPath(actualPath).Equals(
-                       expectedPath,
-                       StringComparison.OrdinalIgnoreCase);
+                // Windows reuses ids, so an unreadable process with the saved
+                // id still has to carry the emulator's name.
+                _ => trustProcessIdOnAccessFailure &&
+                     process.ProcessName.Equals(
+                         Path.GetFileNameWithoutExtension(expectedPath),
+                         StringComparison.OrdinalIgnoreCase)
+            };
         }
         catch (Exception ex) when (
             ex is InvalidOperationException or
@@ -137,7 +143,7 @@ public sealed class Rpcs3ProcessProbe : IRpcs3ProcessProbe
             NotSupportedException or
             ArgumentException)
         {
-            return trustProcessIdOnAccessFailure;
+            return false;
         }
     }
 }
@@ -410,78 +416,34 @@ public sealed partial class HCanDiscoveryStore : IHCanDiscoveryStore
 
     private void Save(StoreState state)
     {
-        string? tempPath = null;
-
-        try
+        var normalized = NormalizeState(state with
         {
-            var normalized = NormalizeState(state with
-            {
-                Schema = SchemaVersion
-            });
-            var directory = Path.GetDirectoryName(_path);
+            Schema = SchemaVersion
+        });
+        var directory = Path.GetDirectoryName(_path);
 
-            if (string.IsNullOrWhiteSpace(directory))
-            {
-                throw new InvalidOperationException(
-                    "H-Canary discovery store directory is unavailable.");
-            }
-
-            Directory.CreateDirectory(directory);
-
-            var destinationName = Path.GetFileName(_path);
-            if (string.IsNullOrWhiteSpace(destinationName))
-            {
-                throw new InvalidOperationException(
-                    "H-Canary discovery store file name is unavailable.");
-            }
-
-            tempPath = Path.Combine(
-                directory,
-                $".{destinationName}.{Guid.NewGuid():N}.tmp");
-
-            using (var stream = new FileStream(
-                       tempPath,
-                       FileMode.CreateNew,
-                       FileAccess.Write,
-                       FileShare.None))
-            {
-                JsonSerializer.Serialize(
-                    stream,
-                    normalized,
-                    JsonOptions);
-
-                stream.Flush(flushToDisk: true);
-
-                if (stream.Length > MaxStoreBytes)
-                {
-                    throw new InvalidDataException(
-                        $"H-Canary discovery store exceeds the {MaxStoreBytes}-byte output limit.");
-                }
-            }
-
-            File.Move(
-                tempPath,
-                _path,
-                overwrite: true);
-
-            tempPath = null;
-        }
-        finally
+        if (string.IsNullOrWhiteSpace(directory))
         {
-            if (tempPath is not null)
-            {
-                try
-                {
-                    File.Delete(tempPath);
-                }
-                catch (Exception ex) when (
-                    ex is IOException or
-                    UnauthorizedAccessException)
-                {
-                    Trace.TraceWarning(
-                        $"H-Canary discovery store cleanup failed: {ex.Message}");
-                }
-            }
+            throw new InvalidOperationException(
+                "H-Canary discovery store directory is unavailable.");
         }
+
+        if (string.IsNullOrWhiteSpace(Path.GetFileName(_path)))
+        {
+            throw new InvalidOperationException(
+                "H-Canary discovery store file name is unavailable.");
+        }
+
+        Directory.CreateDirectory(directory);
+        var payload = JsonSerializer.SerializeToUtf8Bytes(
+            normalized,
+            JsonOptions);
+        if (payload.LongLength > MaxStoreBytes)
+        {
+            throw new InvalidDataException(
+                $"H-Canary discovery store exceeds the {MaxStoreBytes}-byte output limit.");
+        }
+
+        AtomicFile.Write(_path, payload, AtomicCommit.Move);
     }
 }

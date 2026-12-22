@@ -28,8 +28,20 @@ public sealed class StateSvc
             .SelectMany(rec => rec.Changes)
             .ToArray();
 
+        // PartialConfig at plan time: while one build-gated value synced from
+        // the RPCS3 Config API cannot be written for this build, the game's
+        // other synced values are not written either. Writing them alone would
+        // create the custom config and make RPCS3 drop its database config,
+        // which may still carry the gated fix (docs/Arch/RecSync.md).
+        var syncGate = changes
+            .Where(change => change.Origin == RecOrigin.Sync)
+            .Select(change => Rpcs3SettingSupport.Support(change.Section, change.Key, facts.Build))
+            .Where(support => support != EvidenceScopeMatch.Match)
+            .OrderBy(support => support == EvidenceScopeMatch.Unknown ? 0 : 1)
+            .FirstOrDefault(EvidenceScopeMatch.Match);
+
         var items = changes
-            .Select(change => Check(game.Serial, change, readCurrent, facts))
+            .Select(change => Check(game.Serial, change, readCurrent, facts, syncGate))
             .ToArray();
 
         return new RecSum(
@@ -47,7 +59,8 @@ public sealed class StateSvc
         string serial,
         CfgChg change,
         Func<string, string, string?> readCurrent,
-        EvidenceRuntimeFacts facts)
+        EvidenceRuntimeFacts facts,
+        EvidenceScopeMatch syncGate)
     {
         if (!IsGameConfigClass(change.Class))
         {
@@ -71,9 +84,31 @@ public sealed class StateSvc
             return NewItem(serial, change, null, Mdl.RecState.Unknown, isDifferent: true, isActionable: false, isAutoSelectable: false);
         }
 
-        if (CfgNorm.Same(current, change.Value))
+        // A key the installed RPCS3 build is not proven to declare is never
+        // written: RPCS3 would reject the whole custom config. It is Blocked
+        // even when the custom config already holds the value, because that
+        // build rejects such a file.
+        var support = Rpcs3SettingSupport.Support(change.Section, change.Key, facts.Build);
+        var same = CfgNorm.Same(current, change.Value);
+        if (support == EvidenceScopeMatch.Match && !same && change.Origin == RecOrigin.Sync)
+        {
+            support = syncGate;
+        }
+
+        if (support == EvidenceScopeMatch.Match && same)
         {
             return NewItem(serial, change, current, Mdl.RecState.Applied, isDifferent: false, isActionable: false, isAutoSelectable: false);
+        }
+
+        if (support != EvidenceScopeMatch.Match)
+        {
+            var blocked = new SettingDecision(
+                SettingAction.Blocked,
+                support == EvidenceScopeMatch.Mismatch ? ApplicabilityLevel.Exact : ApplicabilityLevel.Unknown,
+                EvidenceKind.CurrentWikiConfig,
+                EvidenceAuthority.Wiki,
+                [$"{EvidenceScopeKind.Rpcs3Build}:{support}"]);
+            return NewItem(serial, change, current, Mdl.RecState.Blocked, isDifferent: !same, isActionable: false, isAutoSelectable: false, blocked);
         }
 
         var assessment = EvidencePolicy.Assess(ChangeScope.Conditions(serial, change.Notes), facts);

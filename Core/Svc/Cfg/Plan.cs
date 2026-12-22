@@ -95,7 +95,15 @@ public sealed class PlanService
 
             ["Net/Internet enabled"] = "Disconnected",
             ["Net/PSN status"] = "Disconnected",
-            ["Miscellaneous/Silence All Logs"] = "false"
+            ["Miscellaneous/Silence All Logs"] = "false",
+
+            // Declared only by newer RPCS3 builds (Rpcs3SettingSupport);
+            // system_config.h lines 111, 112, 190, 63 and 41 at 0ca5eb0e.
+            ["VFS/Emulate HDD Read Speed"] = "false",
+            ["VFS/Emulate BD-ROM Read Speed"] = "false",
+            ["Video/Disable Blit Engine Upscaling"] = "false",
+            ["Core/MFC Commands Shuffling Limit"] = "0",
+            ["Core/SPU MMIO Delay Enabled"] = "false"
         };
 
     private readonly StateSvc _recSvc = new();
@@ -186,7 +194,8 @@ public sealed class PlanService
         {
             DbCfg = DisplayRead(() => ActiveDatabase(targetPath, globalPath, database), []),
             BootSource = bootSource,
-            Hints = recommendation?.Guidance ?? []
+            Hints = recommendation?.Guidance ?? [],
+            RuntimeBuild = build
         };
     }
 

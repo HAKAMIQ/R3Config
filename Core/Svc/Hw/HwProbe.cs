@@ -191,6 +191,13 @@ public sealed partial class HwProbe
             : null;
     }
 
+    // Physical memory that is free right now; null when that is unknown.
+    internal static long? AvailableMemory()
+    {
+        var status = new MemoryEx { dwLength = (uint)Marshal.SizeOf<MemoryEx>() };
+        return OperatingSystem.IsWindows() && GlobalEx(ref status) ? (long)status.ullPhys2 : null;
+    }
+
     // Vendor from a PCI vendor ID (the OS-reported hardware ID), the only
     // reliable adapter vendor evidence. An unknown ID is Other, never a guess.
     public static HwVendor VendorFromPci(string? pciVendorId)

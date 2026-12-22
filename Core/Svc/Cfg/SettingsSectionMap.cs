@@ -97,6 +97,14 @@ public static class SettingsSectionMap
             ["vblank ntsc fixup"] = Rpcs3SettingsSection.Advanced,
             ["clocks scale"] = Rpcs3SettingsSection.Advanced,
 
+            // Config API keys outside the Wiki template; RPCS3 0ca5eb0e places
+            // them in settings_dialog.ui groups gb_advanced_core and gb_advanced_gpu.
+            ["emulate hdd read speed"] = Rpcs3SettingsSection.Advanced,
+            ["emulate bd-rom read speed"] = Rpcs3SettingsSection.Advanced,
+            ["mfc commands shuffling limit"] = Rpcs3SettingsSection.Advanced,
+            ["spu mmio delay enabled"] = Rpcs3SettingsSection.Advanced,
+            ["disable blit engine upscaling"] = Rpcs3SettingsSection.Advanced,
+
             ["disable zcull occlusion queries"] = Rpcs3SettingsSection.Debug,
             ["force cpu blit emulation"] = Rpcs3SettingsSection.Debug,
             ["hook static functions"] = Rpcs3SettingsSection.Debug,

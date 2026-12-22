@@ -82,6 +82,10 @@ public sealed record CfgPlan(
     // text only: it has no CfgEntry, no selection, no current value and no
     // write, so no apply path can ever reach it.
     public IReadOnlyList<CfgHint> Hints { get; init; } = [];
+
+    // The RPCS3 build identity the plan was built for. The write boundary
+    // checks build-gated keys against it (Rpcs3SettingSupport); null is unknown.
+    public Rpcs3RuntimeBuild? RuntimeBuild { get; init; }
 }
 
 // The layer RPCS3 applies on top of config.yml and its built-in defaults.

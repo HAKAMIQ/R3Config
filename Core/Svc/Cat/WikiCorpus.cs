@@ -254,7 +254,11 @@ public sealed partial class WikiSvc
             ["audio buffer duration"] = new(4, 250),
             ["time stretching threshold"] = new(0, 100),
             ["driver wake-up delay"] = new(0, 16667),
-            ["vblank rate"] = new(1, 6000)
+            ["vblank rate"] = new(1, 6000),
+
+            // RecSync only (no Wiki template key): cfg::uint<0, 16>
+            // mfc_transfers_shuffling, system_config.h:63 at 0ca5eb0e.
+            ["mfc commands shuffling limit"] = new(0, 16)
         };
 
     // Integer keys range-checked by ConvertCorpusValue itself; the remaining

@@ -481,38 +481,15 @@ public static class R3Yaml
 
         Directory.CreateDirectory(directory);
 
-        var tempPath = Path.Combine(
-            directory,
-            $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
-
-        try
+        AtomicFile.Write(fullPath, Utf8Bom.GetBytes(preparedText), AtomicCommit.Replace, staged =>
         {
-            using (var stream = new FileStream(
-                       tempPath,
-                       FileMode.CreateNew,
-                       FileAccess.Write,
-                       FileShare.None,
-                       bufferSize: 16 * 1024,
-                       FileOptions.WriteThrough))
-            using (var writer = new StreamWriter(
-                       stream,
-                       Utf8Bom,
-                       bufferSize: 16 * 1024,
-                       leaveOpen: true))
-            {
-                writer.NewLine = "\r\n";
-                writer.Write(preparedText);
-                writer.Flush();
-                stream.Flush(flushToDisk: true);
-            }
-
             StagedFileGuard.Validate(
-                tempPath,
+                staged,
                 fullPath,
                 "custom config");
 
             var validationText = R3Bound.ReadUtf8(
-                tempPath,
+                staged,
                 R3Limits.CfgByte,
                 "Prepared RPCS3 custom config YAML");
             using (var reader = new StringReader(validationText))
@@ -533,30 +510,10 @@ public static class R3Yaml
 
             validateBeforeCommit?.Invoke();
             StagedFileGuard.Validate(
-                tempPath,
+                staged,
                 fullPath,
                 "custom config");
-
-            if (File.Exists(fullPath))
-            {
-                File.Replace(
-                    tempPath,
-                    fullPath,
-                    destinationBackupFileName: null,
-                    ignoreMetadataErrors: true);
-            }
-            else
-            {
-                File.Move(tempPath, fullPath);
-            }
-        }
-        finally
-        {
-            if (File.Exists(tempPath))
-            {
-                File.Delete(tempPath);
-            }
-        }
+        });
     }
 }
 
