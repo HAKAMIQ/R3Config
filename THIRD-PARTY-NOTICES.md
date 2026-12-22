@@ -173,12 +173,12 @@ END OF microsoft/segoe-fluent-icons-font NOTICES AND INFORMATION
 
 ```
 
-## YamlDotNet 18.1.0
+## YamlDotNet 18.1.2
 
-- Package: YamlDotNet 18.1.0 (NuGet)
+- Package: YamlDotNet 18.1.2 (NuGet)
 - License: MIT
 - Project: https://github.com/aaubry/YamlDotNet
-- Source commit: 748334a8fa7c227740018b284b71ad95cc6b7fc7 (from the package nuspec)
+- Source commit: 96e95091cd4f554fe0e6b5adfdd78032aed87272 (from the package nuspec)
 - Shipped files: compiled into R3Config.exe
 
 ### LICENSE.txt (verbatim from the source commit)
