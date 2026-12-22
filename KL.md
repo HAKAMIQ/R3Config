@@ -20,4 +20,8 @@
   accepted/rejected entry counts are recorded in `CHEATS.md`.
 - Discovery and application of R3Config's generated `<TITLE_ID>_patch.yml` still
   require a manual acceptance test against the rolling RPCS3 runtime.
+- Cheat Discovery needs the IPC server of RPCS3, which you turn on once in RPCS3 itself.
+  It reads the game and writes nothing, so a found value is an address and a draft
+  patch, not yet a working cheat. Reading was checked on one real game; code that
+  games load later (PRX, OVL) and SPU code are not analyzed.
 - The app is portable and does not include an installer or automatic updates.

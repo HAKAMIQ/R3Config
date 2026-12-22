@@ -246,6 +246,15 @@ portable release يحتاج `-Rpcs3Path` لتشغيل عقد التثبيت ال
   لخرج `NclParser` على كل مدخلات `App/Data/ncl.zip`، ولـ`RecSyncMerge.ApplyConfigApi`
   على fixture الـconfig API، ولقارئ `HCanCat` على `can.yml`. تغير القيمة يفشل ويلزم
   مراجعة السلوك؛ `R3_GOLDEN_PRINT=1` يطبع القيم الحالية لتحديثها عند تغيير مقصود.
+- `R3Test.exe --ncl-live-only` و`--ncl-evidence-only`: سباق معاينة NCL (إعادة تشغيل اللعبة نفسها،
+  استبدال السجل أو اقتطاعه، تغير PPU hash) وأعطال مراقب الأدلة الحية.
+- `R3Test.exe --cheat-discovery-only` و`--snapshot-bridge-only` و`--pine-helper-only`: اكتشاف
+  الشفرات التجريبي وجسر اللقطات عبر خادم PINE وهمي فقط. بناء Debug يضيف اختبارات نافذة
+  الاكتشاف هنا وفي `--ui-gate-only`. التفاصيل في [CheatDiscovery.md](CheatDiscovery.md).
+- `R3Test.exe --memory-map-only` و`--sweep-only`: خريطة ذاكرة اللعبة من السجل والبحث على دفعات،
+  على ألعاب اصطناعية فقط، مع اختبارات خصائص تطبع بذرتها (`R3_FSCHECK_SEED`).
+- `R3Test.exe --window-input-only`: لا تُرسل ضغطة مفتاح حقيقية إلا إلى نافذة مؤكدة لعملية
+  مؤكدة. لا يرسل هذا الاختبار أي مفتاح.
 
 قياس التغطية محلي وغير مفروض (لا threshold): `Script\Coverage.ps1` يشغل R3Test تحت
 dotnet-coverage 18.12.0 المثبت كأداة محلية في `.config/dotnet-tools.json`

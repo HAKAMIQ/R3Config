@@ -196,7 +196,8 @@ else {
 
 $preservedLockFiles = @(
     (Join-Path $repoRoot 'Core\packages.lock.json'),
-    (Join-Path $repoRoot 'Script\LangPack\packages.lock.json')
+    (Join-Path $repoRoot 'Script\LangPack\packages.lock.json'),
+    (Join-Path $repoRoot 'Script\PineHelper\packages.lock.json')
 )
 
 $lockFileSnapshots = @{}
@@ -217,7 +218,8 @@ try {
     $releaseTestArguments = @(
         '-Configuration', $Configuration,
         '-Rpcs3Path', $resolvedRpcs3Path,
-        '-RequireWikiParity'
+        '-RequireWikiParity',
+        '-RequireInteractiveUi'
     )
     if (-not [string]::IsNullOrWhiteSpace($WikiXml)) {
         $releaseTestArguments += @('-WikiXml', $WikiXml)
@@ -255,7 +257,25 @@ try {
         '-o', $publishDir
     )
 
+    # The read-only helper of the cheat discovery window: its own process beside
+    # the program, never a part of it.
+    Invoke-R3DotNet -RepositoryRoot $repoRoot -Arguments @('restore', '.\Script\PineHelper\R3PineHelper.csproj', '-r', $Runtime)
+
+    Invoke-R3DotNet -RepositoryRoot $repoRoot -Arguments @(
+        'publish', '.\Script\PineHelper\R3PineHelper.csproj',
+        '-c', $Configuration,
+        '-r', $Runtime,
+        '--self-contained', 'true',
+        '--no-restore',
+        '-p:PublishSingleFile=true',
+        '-p:EnableCompressionInSingleFile=true',
+        '-p:DebugType=embedded',
+        '-p:ContinuousIntegrationBuild=true',
+        '-o', $publishDir
+    )
+
     $publishedExe = Join-Path $publishDir 'R3Config.exe'
+    $publishedHelper = Join-Path $publishDir 'R3PineHelper.exe'
     $certificate = $null
 
     if ($signingEnabled) {
@@ -278,7 +298,7 @@ try {
             $signArguments += '/sm'
         }
 
-        $signArguments += $publishedExe
+        $signArguments += @($publishedExe, $publishedHelper)
         & $resolvedSignTool @signArguments
 
         if ($LASTEXITCODE -ne 0) {

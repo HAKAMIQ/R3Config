@@ -5,7 +5,8 @@ param(
     [string]$WikiEvidenceXml,
     [string]$OfficialPatch,
     [switch]$LaunchApp,
-    [switch]$RequireWikiParity
+    [switch]$RequireWikiParity,
+    [switch]$RequireInteractiveUi
 )
 
 $ErrorActionPreference = 'Stop'
@@ -91,6 +92,20 @@ try {
     Write-Host ('OFFICIAL_RUNTIME_COMPATIBILITY_GATE: PASS - RPCS3 patch.yml read-only, schema 1.2 fail-closed parsing, ' +
         'explicit unsupported structures, strict Serial/version/hash applicability, Unknown != Mismatch, ' +
         'patch_config.yml preserved, Official isolated from Wiki/Canary/Artemis/imported patches.')
+
+    # The built program itself, driven through UI Automation: Apply, its question
+    # to start the game, the files on disk, patches and keyboard, in both
+    # languages. Needs an unlocked desktop, so it is requested; publishing does.
+    if ($RequireInteractiveUi) {
+        Invoke-R3Executable `
+            -LiteralPath $testExe `
+            -Arguments @('--interactive-ui-out-of-process-only') `
+            -WorkingDirectory $repoRoot
+        Write-Host 'INTERACTIVE_UI_GATE: PASS - the built program applied settings and patches through its own window in both languages.'
+    }
+    else {
+        Write-Host 'INTERACTIVE_UI_GATE: SKIPPED - needs an unlocked desktop; pass -RequireInteractiveUi. Final publishing requires it.'
+    }
 
     # OPTIONAL: replay of the historical 2026-08-25 corpus (897858 bytes,
     # SHA-256 45F746AF...E8AD). Its absence never blocks release, and an

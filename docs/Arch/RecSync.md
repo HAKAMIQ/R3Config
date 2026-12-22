@@ -58,6 +58,20 @@ R3Config لا يملك `cfg_root` للإصدار المثبت، لذلك لا ي
 للمراجعة وتُسقط تعديلات API السابقة لها فتعود إلى القاعدة المدمجة. اللعبة التي يصبح ردها كاملًا تُقارن كأنها جديدة.
 في 2026-10-20 كانت 55 لعبة متوافقة جزئيًا، منها 9 كانت تحمل `Write Color Buffers` مطبقًا بدون `Emulate HDD Read Speed`.
 
+**تحديث 2026-12-15 (قرار المالك):** المفاتيح الخمسة `VFS/Emulate HDD Read Speed` و`VFS/Emulate BD-ROM Read Speed`
+و`Video/Disable Blit Engine Upscaling` و`Core/MFC Commands Shuffling Limit` (0..16) و`Core/SPU MMIO Delay Enabled` صارت ضمن
+الخريطة، ولا تُكتب إلا إذا ثبت أن إصدار RPCS3 المثبت يعرفها (`Rpcs3SettingSupport`): هوية `Exact` من فرع `master` ورقم بناء
+لا يقل عن أول بناء أعلن المفتاح (12788 و19891 و20084 و20211 و20294، محسوبة من مسافة GitHub compare إلى 0ca5eb0e = 20663،
+لا من التواريخ ولا من ترتيب hashes). الإصدار الأقدم يحجب المفتاح (`Rpcs3Build:Mismatch`)، والهوية المجهولة أو الجزئية أو فرع
+آخر تحجبه (`Rpcs3Build:Unknown`). الفحص يتكرر عند حد الكتابة نفسه (`ConfigApplyService.Apply` و`GameSetupUseCase`)، فقيمة
+مخزنة محليًا من API لا تصل إلى تثبيت أقدم. ما دام مفتاح متزامن واحد محجوبًا، تُحجب أيضًا بقية القيم المتزامنة للعبة نفسها
+(`PartialConfig` وقت الخطة)، حتى لا يُنشأ custom config جزئي يُسقط database config الخاص بـRPCS3. مفتاح محجوب موجود أصلًا في
+الملف يظهر `Blocked` لا `Applied`. الهوية المأخوذة من `RPCS3.log` أقدم من `rpcs3.exe` تُعامل كمجهولة لهذه المفاتيح
+(`Rpcs3SettingSupport.ForInstall`). القيمة المرافقة `SPU MMIO Delay` تبقى خارج الخريطة ولا تُلمس.
+`Allow Blit Engine Upscaling` القديم (بمعنى معاكس) لا يُكتب أبدًا. أي مفتاح آخر خارج الخريطة يبقى `UnsupportedSetting` مع حماية
+`PartialConfig` كما هي. إعادة تشغيل الرد المسجل نفسه (2299 لعبة): 270/333 قبل التحديث و357/246 بعده؛ تغيرت 90 حالة بالضبط
+(87 طُبقت، و3 بقيت محجوزة لسبب الهوية: لعبتان Demo وSerial واحد خارج الفهرس).
+
 ### نسخة RPCS3 المحلية
 
 `ConfigApiParser.LocalDatabasePath` يحدد `GuiConfigs/config_database.dat` من مجلد بيانات التثبيت المحدد. الملف يُقرأ فقط

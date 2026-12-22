@@ -4,7 +4,7 @@ R3Config treats legacy NetCheat/Artemis NCL as an untrusted source format. Synta
 
 ## Proven source semantics
 
-The semantic model follows the NetCheat 4.53 executor and the newer `Code types.txt` shipped in `ncUpdateDir`:
+The conversion semantics (layer 1 in `NclDialect.md`, "Semantic layers") follow the NetCheat 4.53 executor and the newer `Code types.txt` shipped in `ncUpdateDir`. This holds for both dialects: `NclDialect.ArtemisPs3` changes the source structure that is parsed, not the meaning of a converted opcode, and a converted patch never claims to reproduce legacy Artemis runtime behavior where it differs (see "Opcode 0 legacy compatibility" in `NclDialect.md`):
 
 - `0[TYPE]`: arbitrary-length byte write. Modifier `1` reads then ORs, `2` reads then ANDs, `3` reads then XORs; every other modifier follows the executor default and performs replacement.
 - `1`: UTF-8 text write with a trailing NUL byte.

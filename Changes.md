@@ -2,8 +2,29 @@
 
 ## Unreleased
 
+### Added
+
+* Play Game: a button in the main window starts the selected game directly, without the RPCS3 window (an RPCS3 without the `--no-gui` option shows its window). After settings, patches, cheats or a game setup were applied, R3Config asks whether to start the game now.
+* Cheat Discovery: a window that searches the running game's memory for values you change, finds the instruction that writes them and shows a draft patch. It also works for games without ready-made cheats. It only reads: the draft is not written to RPCS3 and not enabled.
+* Advanced tools: buttons for catalog information and catalog export.
+* H-Canary targets: "Use This Game" adds the selected game again after it was removed.
+* Screen readers announce status changes in the status bar, game setup, Runtime diagnostics, recommendation updates, Canary import, NCL import and H-Canary.
+
 ### Fixes
 
+* Tooltips use the same timing in every window: they appear after 0.6 seconds, close after 6 seconds and also explain disabled controls. Most controls used the slower Windows defaults before.
+* Log diagnostics: a fault that RPCS3 logs while the game is already closing is shown as part of closing. It is no longer reported as a crash and no longer raises the crash notice.
+* Log diagnostics: a documented RPCS3 issue is suggested only when it names the same game or its exact log text matches, and only for the builds it affects. Ordinary offline network messages no longer point to the RPCN issue #19262. A text that only says "access violation" or "verification failed" is a similar report at most.
+* Log diagnostics: the fixes of RPCS3 issues #19262 (build 19795) and #19483 (build 19989) are recorded.
+* The version of an RPCS3 that was built locally is read from its log. It is never taken for an official build.
+* Cheat Discovery: the pointer search needs far less memory (at most 20 MiB instead of about 290 MiB beside the searched memory, measured on one real game) and takes a fifth to a third of the time.
+* Cheat Discovery says when only some of the places that hold the value were analysed, and when the pointer search stopped at a limit.
+* Log diagnostics: a log with more than 500 different events no longer hides a crash that comes after them, and the report says when events are missing instead of claiming that there are no problems.
+* Recommendation updates: the change log title shows how many entries exist when the table shows only the newest 400.
+* Build-dependent settings check the installed RPCS3 build again when they are written, so an RPCS3 that was replaced after the analysis is refused.
+* An RPCS3 process whose path Windows does not let R3Config read is no longer taken for the selected RPCS3 and is never closed.
+* NCL evidence is read from RPCS3 logs up to 256 MiB (was 64 MiB) without loading the whole log into memory.
+* An exported catalog is flushed to the disk before it replaces the old file.
 * A damaged interface language file (ui.json larger than 64 KiB or not valid UTF-8) no longer stops startup with an unexpected-error message: R3Config falls back to Arabic, as it already did for malformed JSON.
 * Fingerprint capture closes RPCS3 as soon as the selected game's PPU executable hash appears in RPCS3.log, instead of keeping the game running for one more minute. Canary patches that only target SPU hashes still keep the one-minute window.
 * Artemis cheats show "Launch game to verify" when the game's PPU executable hash is unknown, so the hash can be captured and the cheats verified without a manual RPCS3 run.

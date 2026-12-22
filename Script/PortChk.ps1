@@ -103,6 +103,7 @@ if (-not (Test-Path -LiteralPath $releasePath -PathType Container)) {
 
 $requiredFiles = @(
     'R3Config.exe',
+    'R3PineHelper.exe',
     'Wpf.Ui.dll',
     'Wpf.Ui.Abstractions.dll',
     'Data/cat.json',
@@ -324,7 +325,7 @@ foreach ($requiredLine in @(
         '- License: MIT',
         'Copyright (c) 2021-2025 Leszek Pomianowski and WPF UI Contributors.',
         'THIRD-PARTY SOFTWARE NOTICES AND INFORMATION',
-        '## YamlDotNet 18.1.0',
+        '## YamlDotNet 18.1.2',
         'Copyright (c) 2008, 2009, 2010, 2011, 2012, 2013, 2014 Antoine Aubry and contributors',
         'Copyright (c) 2006 Kirill Simonov',
         '## .NET 8 runtime and Windows Desktop runtime (bundled)',
