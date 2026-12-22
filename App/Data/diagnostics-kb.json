@@ -93,7 +93,7 @@
     {
       "id": "gh-19262-19782",
       "kind": "Regression",
-      "evidenceClass": "CorroboratedRegression",
+      "evidenceClass": "DeveloperConfirmedFix",
       "source": {
         "class": "GITHUB_ISSUE",
         "url": "https://github.com/RPCS3/rpcs3/issues/19262",
@@ -109,20 +109,13 @@
       },
       "lastGoodBuild": 19781,
       "firstBrokenBuild": 19782,
+      "fixedBuild": 19795,
       "causingPr": 18760,
-      "categories": [
-        "NetworkError"
-      ],
-      "signatures": [
-        {
-          "id": "s1:48bdca7d1ad5",
-          "subsystem": "sys_net",
-          "level": "E",
-          "pattern": "Failed to bind to <ip>:#, falling back to <ip>:#"
-        }
-      ],
+      "fixPr": 19264,
+      "categories": [],
+      "signatures": [],
       "solutions": [],
-      "notes": "Canonical source issue replacing duplicate #19263. Multiple games and machines reproduce the same 19781 to 19782 RPCN boundary. Cause commit equals PR #18760 merge commit. No canonical published-build row and no confirmed fix."
+      "notes": "Canonical source issue replacing duplicate #19263. Fixed by PR #19264 (merge commit 3c15df4e, build 19795). The bind fallback message was removed as a signature: RPCS3 prints it in 19781 and 19782 alike. The crash text itself (Verification failed) is generic and the case names no title."
     },
     {
       "id": "gh-19277-19785",
@@ -299,7 +292,7 @@
     {
       "id": "gh-19483-19988",
       "kind": "Regression",
-      "evidenceClass": "CorroboratedRegression",
+      "evidenceClass": "DeveloperConfirmedFix",
       "source": {
         "class": "GITHUB_ISSUE",
         "url": "https://github.com/RPCS3/rpcs3/issues/19483",
@@ -317,6 +310,7 @@
       },
       "lastGoodBuild": 19985,
       "firstBrokenBuild": 19988,
+      "fixedBuild": 19989,
       "causingPr": 19467,
       "fixPr": 19482,
       "categories": [
@@ -333,7 +327,7 @@
         }
       ],
       "solutions": [],
-      "notes": "19986 initial Build RPCS3 run was cancelled; later rerun succeeded after snapshot. 19989 fix CI artifacts exist but snapshot predates merge."
+      "notes": "19986 initial Build RPCS3 run was cancelled; later rerun succeeded after snapshot. Fixed by PR #19482 (merge commit 2003f240, build 19989)."
     },
     {
       "id": "gh-19484-19529",

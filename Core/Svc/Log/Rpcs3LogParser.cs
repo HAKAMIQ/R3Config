@@ -17,6 +17,10 @@ namespace R3Config.Svc;
 public static partial class Rpcs3LogParser
 {
     public const int MaxEvents = 500;
+
+    // Kept free for problems that matter (LogEvent.IsMinor is false): a log
+    // full of harmless call failures must not hide the crash after them.
+    public const int ReservedProblems = 200;
     public const int MaxRawLines = 400;
     public const int MaxSettings = 500;
     private const int ContinuationLines = 3;
@@ -150,7 +154,7 @@ public static partial class Rpcs3LogParser
         public bool CustomConfigFile, RendererFromConfig;
         public LogBootMedia BootMedia;
         public LogIsoKeyState IsoKey;
-        public bool RendererInitialized;
+        public bool RendererInitialized, EventsLimited, Exiting;
     }
 
     private sealed record Pending(char Level, string Channel, string? Thread, double Seconds, int Line);
@@ -266,6 +270,21 @@ public static partial class Rpcs3LogParser
                 _segments.Add(_current);
             }
 
+            // sys_process.cpp logs the exit call before RPCS3 ends the other threads,
+            // and System.cpp logs "Stopping emulator..." on every stop. "Serial:" is
+            // logged again when the game restarts itself.
+            if (channel == "SYS" && message.StartsWith("Serial:", StringComparison.Ordinal))
+            {
+                _current.Exiting = false;
+            }
+            else if ((channel == "sys_process" &&
+                      (message.StartsWith("_sys_process_exit", StringComparison.Ordinal) ||
+                       message.StartsWith("Process finished", StringComparison.Ordinal))) ||
+                     (channel == "SYS" && message.StartsWith("Stopping emulator", StringComparison.Ordinal)))
+            {
+                _current.Exiting = true;
+            }
+
             Extract(channel, message, line, seconds);
             Observe(level, channel, message, line);
 
@@ -286,16 +305,25 @@ public static partial class Rpcs3LogParser
             if (signature is not null && _current.BySignature.TryGetValue(signature.Id, out var index))
             {
                 var existing = _current.Events[index];
-                _current.Events[index] = existing with { LastLine = line, Count = existing.Count + 1 };
+                _current.Events[index] = existing with
+                {
+                    LastLine = line,
+                    Count = existing.Count + 1,
+                    AfterExit = existing.AfterExit && _current.Exiting
+                };
                 return;
             }
 
-            if (_current.Events.Count >= MaxEvents)
+            var created = new LogEvent(line, line, seconds, level, thread, channel, Cut(message), categories, signature)
             {
+                AfterExit = _current.Exiting
+            };
+            if (_current.Events.Count >= MaxEvents + (created is { IsProblem: true, IsMinor: false } ? ReservedProblems : 0))
+            {
+                _current.EventsLimited = true;
                 return;
             }
 
-            var created = new LogEvent(line, line, seconds, level, thread, channel, Cut(message), categories, signature);
             if (signature is not null)
             {
                 _current.BySignature[signature.Id] = _current.Events.Count;
@@ -309,7 +337,7 @@ public static partial class Rpcs3LogParser
 
             if (!created.IsMinor)
             {
-                AddStage("Problem:" + created.Primary, line, seconds, Cut(message));
+                AddStage((created.AfterExit ? "AfterExit:" : "Problem:") + created.Primary, line, seconds, Cut(message));
             }
 
             if (_current.Raw.Count < MaxRawLines)
@@ -639,7 +667,8 @@ public static partial class Rpcs3LogParser
                             : LogCompleteness.Unknown,
                     [.. segment.DiscPaths],
                     _dataPath,
-                    _dataPath is null ? null : [.. InstallPathTraits.Of(_dataPath)]));
+                    _dataPath is null ? null : [.. InstallPathTraits.Of(_dataPath)]),
+                EventsLimited: segment.EventsLimited);
         }
 
         private Segment Choose(string? preferSerial)

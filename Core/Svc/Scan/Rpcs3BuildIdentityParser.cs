@@ -79,8 +79,11 @@ public static partial class Rpcs3BuildIdentityParser
         return null;
     }
 
+    // A build made outside RPCS3's CI ends with " | local_build"
+    // (rpcs3_version.cpp, get_verbose_version). The suffix stays in the branch, so
+    // such a build is identified but is never taken for the official "master" one.
     [GeneratedRegex(
-        @"^RPCS3 v(?<version>[0-9]+\.[0-9]+\.[0-9]+)-(?<build>[0-9]+)-(?<commit>[0-9a-fA-F]{8,40}) (?<stage>[A-Za-z0-9._-]+) \| (?<branch>\S+)$",
+        @"^RPCS3 v(?<version>[0-9]+\.[0-9]+\.[0-9]+)-(?<build>[0-9]+)-(?<commit>[0-9a-fA-F]{8,40}) (?<stage>[A-Za-z0-9._-]+) \| (?<branch>\S+(?: \| local_build)?)$",
         RegexOptions.CultureInvariant)]
     private static partial Regex BannerRegex();
 

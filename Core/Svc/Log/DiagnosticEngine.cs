@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using R3Config.Mdl;
 
 #pragma warning disable IDE0130
@@ -100,6 +101,12 @@ public static class DiagnosticEngine
 {
     private const int MaxObserved = 20;
 
+    // Texts that name only the kind of failure. Many unrelated bugs print them,
+    // so on their own they never establish a documented case.
+    private static readonly Regex GenericPattern = new(
+        @"^(?:Thread terminated due to fatal error: )?(?:Access violation \w+ location \S+ \([^)]*\)|Verification failed(?: \(object: \S+\))?)$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     public static DiagnosticReport Evaluate(
         LogSession session,
         DiagnosticEnvironment environment,
@@ -117,8 +124,11 @@ public static class DiagnosticEngine
             .ToList();
 
         // The log is the evidence of the run that failed, so its own banner
-        // decides the build; a different installed build is only noted.
-        var build = session.Build is { BuildNumber: > 0 } banner ? banner.BuildNumber : environment.CurrentBuild;
+        // decides the build; a different installed build is only noted. A local
+        // build may carry other changes, so its number proves no build range.
+        var build = session.Build is { BuildNumber: > 0 } banner
+            ? banner.Branch.EndsWith("local_build", StringComparison.Ordinal) ? null : banner.BuildNumber
+            : environment.CurrentBuild;
         if (session.Build is { } logged && environment.CurrentBuild is { } installed && logged.BuildNumber != installed)
         {
             notes.Add("LogFromOtherBuild");
@@ -174,7 +184,7 @@ public static class DiagnosticEngine
                 ["no-documented-link"], []));
         }
 
-        if (problems.Count == 0)
+        if (problems.Count == 0 && !session.EventsLimited)
         {
             notes.Add("NoProblemEvents");
         }
@@ -184,7 +194,8 @@ public static class DiagnosticEngine
 
     // Fatal and crash evidence first, then the rest by how much the log says.
     private static int Severity(LogEvent item) =>
-        item.IsMinor ? 6 :
+        item.IsMinor ? 7 :
+        item.AfterExit ? 6 :
         item.Categories.Contains(LogCategory.Crash) ? 0 :
         item.Categories.Contains(LogCategory.FatalError) ? 1 :
         item.Categories.Contains(LogCategory.Assertion) ? 2 :
@@ -213,14 +224,14 @@ public static class DiagnosticEngine
         if (item.Signature is { } signature &&
             entry.Signatures.Any(reference => string.Equals(reference.Id, signature.Id, StringComparison.Ordinal)))
         {
-            return MatchQuality.SignatureExact;
+            return !GenericPattern.IsMatch(signature.Pattern) ? MatchQuality.SignatureExact :
+                entry.Applies.TitleIds.Count > 0 ? MatchQuality.ScopeCompatible : MatchQuality.None;
         }
 
         // Scope-compatible: the documented case names this kind of problem and
-        // is itself restricted to a title, platform, renderer or GPU vendor.
-        var restricted = entry.Applies.TitleIds.Count > 0 || !string.IsNullOrWhiteSpace(entry.Applies.Platform) ||
-                         !string.IsNullOrWhiteSpace(entry.Applies.Renderer) || !string.IsNullOrWhiteSpace(entry.Applies.GpuVendor);
-        return restricted && entry.Categories.Any(category => item.Categories.Contains(category))
+        // this very title. A platform or GPU alone covers nearly every user, so a
+        // case about no title is linked only by its exact signature.
+        return entry.Applies.TitleIds.Count > 0 && entry.Categories.Any(category => item.Categories.Contains(category))
             ? MatchQuality.ScopeCompatible
             : MatchQuality.None;
     }
@@ -232,9 +243,14 @@ public static class DiagnosticEngine
 
         // Only the exact log signature establishes a known case. A link through
         // scope (title/platform plus the kind of problem) is a similar report,
-        // never a cause.
+        // never a cause, and only for a build the documented case covers.
         if (quality != MatchQuality.SignatureExact)
         {
+            if (build < entry.FirstBrokenBuild || build >= entry.FixedBuild)
+            {
+                return null;
+            }
+
             return new DiagnosticFinding(DiagnosisKind.SimilarCommunityReport, item, entry, quality, reasons, solutions);
         }
 

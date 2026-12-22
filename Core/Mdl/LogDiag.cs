@@ -78,6 +78,11 @@ public sealed record LogEvent(
     LogSignature? Signature,
     int Count = 1)
 {
+    // Logged after the game asked to exit or RPCS3 began to stop it, while its
+    // other threads were still being ended. It is kept as evidence but it is not
+    // why the session ended.
+    public bool AfterExit { get; init; }
+
     public LogCategory Primary => Categories.Count > 0 ? Categories[0] : LogCategory.UnknownError;
 
     public bool IsProblem => Categories.Any(category => category is not
@@ -269,7 +274,9 @@ public sealed record LogSession(
     bool Truncated,
     LogRunContext? Run = null,
     LogAnalysisManifest? Analysis = null,
-    TimeSpan? AnalysisDuration = null)
+    TimeSpan? AnalysisDuration = null,
+    // More different events than the parser keeps: some are missing in Events.
+    bool EventsLimited = false)
 {
     public LogRunContext RunContext => Run ?? LogRunContext.Empty;
 

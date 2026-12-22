@@ -13,7 +13,8 @@ namespace R3Config.Svc;
 // notice, and names that session so an acknowledgement can be remembered. Only
 // a rule-backed Crash or FatalError event counts (LogRules), only in the
 // session of the selected game itself; a missing GameExit, another game's log
-// or a log without a game boot never does. Read-only and deterministic.
+// or a log without a game boot never does, and neither does a fault logged while
+// the game was already exiting. Read-only and deterministic.
 public static class LogCrashNotice
 {
     public static string? Identify(DiagnosticReport report, string? selectedSerial)
@@ -30,7 +31,7 @@ public static class LogCrashNotice
 
         var crash = report.Findings
             .Select(finding => finding.Event)
-            .Where(item => item is not null &&
+            .Where(item => item is { AfterExit: false } &&
                            item.Categories.Any(category => category is LogCategory.Crash or LogCategory.FatalError))
             .OrderBy(item => item!.Line)
             .FirstOrDefault();
