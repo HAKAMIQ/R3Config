@@ -27,6 +27,19 @@ internal static class DiagnosticKbGen
 
     private static readonly string[] GenericPatterns = ["Verification failed"];
 
+    // Facts checked on GitHub after the snapshot (issue closed by a merged PR;
+    // the build number is the commit count of its merge commit).
+    private static readonly Dictionary<int, (int FixedBuild, int FixPr, string Note)> ReviewedFixes = new()
+    {
+        [19262] = (19795, 19264, "Canonical source issue replacing duplicate #19263. Fixed by PR #19264 (merge commit 3c15df4e, build 19795). The bind fallback message was removed as a signature: RPCS3 prints it in 19781 and 19782 alike. The crash text itself (Verification failed) is generic and the case names no title."),
+        [19483] = (19989, 19482, "19986 initial Build RPCS3 run was cancelled; later rerun succeeded after snapshot. Fixed by PR #19482 (merge commit 2003f240, build 19989).")
+    };
+
+    // Present in the source of the good and the broken build alike, so its
+    // absence from the working logs was chance: "Failed to bind to ..., falling
+    // back to ..." (nt_p2p_port.cpp at 82164a54 and cb175278).
+    private static readonly string[] RejectedSignatures = ["s1:48bdca7d1ad5"];
+
     private static readonly LogCategory[] SignatureCategories =
     [
         LogCategory.Crash, LogCategory.FatalError, LogCategory.Assertion, LogCategory.RsxError,
@@ -50,6 +63,8 @@ internal static class DiagnosticKbGen
             var good = Int(row["LastObservedGoodBuild"]);
             var broken = Int(row["FirstObservedBrokenBuild"]);
             var fixedBuild = row["FixCIBuildConfirmed"] == "True" ? Int(row["FixPublishedBuild"]) : null;
+            var reviewed = ReviewedFixes.TryGetValue(number, out var fix) ? fix : ((int FixedBuild, int FixPr, string Note)?)null;
+            fixedBuild ??= reviewed?.FixedBuild;
             var causing = Int(corroborated.FirstOrDefault(other =>
                                   other["IssueNumber"] == row["IssueNumber"] && other["FirstBrokenBuild"] == row["FirstObservedBrokenBuild"])?["CausingPR"] ?? string.Empty)
                           ?? Int(row["CausingPR"]);
@@ -86,11 +101,11 @@ internal static class DiagnosticKbGen
                 broken,
                 fixedBuild,
                 causing,
-                Int(row["FixPR"]),
+                Int(row["FixPR"]) ?? reviewed?.FixPr,
                 categories,
                 [.. signatures.Select(signature => signature.Ref)],
                 [],
-                string.IsNullOrWhiteSpace(row["Notes"]) ? null : row["Notes"]));
+                reviewed?.Note ?? (string.IsNullOrWhiteSpace(row["Notes"]) ? null : row["Notes"])));
         }
 
         var document = new DiagnosticKnowledgeDocument(
@@ -163,7 +178,7 @@ internal static class DiagnosticKbGen
         if (workingSets.Count > 0 && brokenSets.Count > 0)
         {
             var inAllBroken = brokenSets[0].Keys.Where(key => brokenSets.All(set => set.ContainsKey(key)));
-            foreach (var key in inAllBroken.Where(key => !workingSets.Any(set => set.Contains(key))).OrderBy(key => key, StringComparer.Ordinal))
+            foreach (var key in inAllBroken.Where(key => !RejectedSignatures.Contains(key) && !workingSets.Any(set => set.Contains(key))).OrderBy(key => key, StringComparer.Ordinal))
             {
                 var (signature, categories) = brokenSets[0][key];
 

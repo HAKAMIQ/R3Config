@@ -249,76 +249,34 @@ internal static class NclSourceDiscoveryT
     private static List<Trace> CheckActualWindows(string zip, string pin, Manifest manifest,
         Dictionary<string, NclCorpusFileReport> files, Target[] targets)
     {
-        var traces = new List<Trace>();
+        // A process has one WPF application: inside UiGate its application is used.
+        if (System.Windows.Application.Current is { } current && current.CheckAccess())
+        {
+            var language = UiText.CurLang;
+            try
+            {
+                return CheckWindows(zip, pin, manifest, files, targets);
+            }
+            finally
+            {
+                UiText.SetLang(language);
+                UiLaySvc.Apply();
+            }
+        }
+
+        List<Trace> traces = [];
         Exception? error = null;
         var previousLanguage = UiText.CurLang;
         var thread = new Thread(() =>
         {
             var dispatcher = Dispatcher.CurrentDispatcher;
-            var fakeRoot = Path.Combine(Path.GetTempPath(), "NclSourceReadOnly_" + Guid.NewGuid().ToString("N"));
             try
             {
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
                 var app = new R3Config.App();
                 app.InitializeComponent();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-                var cases = AppComposition.Build();
-                var flow = new AppFlow(cases with { NclManagedPatch = new NclManagedPatchUseCase(
-                    new BundledCheatPatchService(), cases.PatchMutation, zip, pin) });
-                var install = new Rpcs3InstallDescriptor(fakeRoot, Path.Combine(fakeRoot, "rpcs3.exe"),
-                    Path.Combine(fakeRoot, "config"), Path.Combine(fakeRoot, "custom_configs"),
-                    Path.Combine(fakeRoot, "patches"), Path.Combine(fakeRoot, "patch_config.yml"));
-                foreach (var language in new[] { UiText.EnLang, UiText.ArabLang })
-                {
-                    UiText.SetLang(language);
-                    UiLaySvc.Apply();
-                    foreach (var target in targets)
-                    {
-                        var expected = CheckLookup(zip, pin, manifest, files, target);
-                        var running = false;
-                        var game = new Rpcs3GameDescriptor(target.Serial, target.Title, string.Empty,
-                            target.Version, null, null);
-                        var vm = new NclImportVm(flow, install, game, game.Title, [], () => running,
-                            (_, _) => false, () => null);
-                        Pump(dispatcher, vm.InitializeAsync());
-                        var window = new NclImportDlg(null, vm);
-                        try
-                        {
-                            window.Show();
-                            window.UpdateLayout();
-                            dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-                            var combo = Walk<ComboBox>(window).Single(control => ReferenceEquals(control.ItemsSource, vm.Cheats));
-                            combo.IsDropDownOpen = true;
-                            combo.UpdateLayout();
-                            dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-                            Assert(combo.IsVisible && combo.IsDropDownOpen && combo.Items.Count == vm.Cheats.Count &&
-                                vm.Cheats.Count == expected.Lookup && combo.Items.Cast<NclManagedPatchCheatChoice>()
-                                    .SequenceEqual(vm.Cheats), "Actual NCL dialog selector lost or replaced VM definitions.");
-                            var hidden = vm.Cheats.Count(cheat => !cheat.CanConvert);
-                            var displayed = combo.Items.Cast<NclManagedPatchCheatChoice>().Count(cheat => !cheat.CanConvert);
-                            var identities = vm.Cheats.Select(ChoiceKey).ToArray();
-                            running = true;
-                            // Re-enter the actual bundled discovery command on the same VM.
-                            vm.SelectedSource = vm.Sources.Single(source => source.IsExternal);
-                            vm.UseBundledCmd.Execute(null);
-                            Pump(dispatcher, vm.CurrentOperation);
-                            window.UpdateLayout();
-                            dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-                            Assert(identities.SequenceEqual(vm.Cheats.Select(ChoiceKey), StringComparer.Ordinal) &&
-                                combo.Items.Count == expected.Lookup && !Directory.Exists(fakeRoot),
-                                "Simulated RPCS3 running state changed discovery or created RPCS3 files.");
-                            traces.Add(new Trace(target.Serial, target.Version, target.Title, language,
-                                expected.Parser, expected.Parser, expected.Corpus, expected.Lookup,
-                                vm.Cheats.Count, combo.Items.Count, hidden, displayed, combo.Items.Count,
-                                !Directory.Exists(fakeRoot)));
-                            combo.IsDropDownOpen = false;
-                        }
-                        finally
-                        {
-                            window.Close();
-                        }
-                    }
-                }
+                traces = CheckWindows(zip, pin, manifest, files, targets);
             }
             catch (Exception failure)
             {
@@ -344,6 +302,72 @@ internal static class NclSourceDiscoveryT
         return traces;
     }
 
+    private static List<Trace> CheckWindows(string zip, string pin, Manifest manifest,
+        Dictionary<string, NclCorpusFileReport> files, Target[] targets)
+    {
+        var traces = new List<Trace>();
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        var fakeRoot = Path.Combine(Path.GetTempPath(), "NclSourceReadOnly_" + Guid.NewGuid().ToString("N"));
+        var cases = AppComposition.Build();
+        var flow = new AppFlow(cases with { NclManagedPatch = new NclManagedPatchUseCase(
+            new BundledCheatPatchService(), cases.PatchMutation, zip, pin) });
+        var install = new Rpcs3InstallDescriptor(fakeRoot, Path.Combine(fakeRoot, "rpcs3.exe"),
+            Path.Combine(fakeRoot, "config"), Path.Combine(fakeRoot, "custom_configs"),
+            Path.Combine(fakeRoot, "patches"), Path.Combine(fakeRoot, "patch_config.yml"));
+        foreach (var language in new[] { UiText.EnLang, UiText.ArabLang })
+        {
+            UiText.SetLang(language);
+            UiLaySvc.Apply();
+            foreach (var target in targets)
+            {
+                var expected = CheckLookup(zip, pin, manifest, files, target);
+                var running = false;
+                var game = new Rpcs3GameDescriptor(target.Serial, target.Title, string.Empty,
+                    target.Version, null, null);
+                var vm = new NclImportVm(flow, install, game, game.Title, [], () => running,
+                    (_, _) => false, () => null);
+                Pump(dispatcher, vm.InitializeAsync());
+                var window = new NclImportDlg(null, vm);
+                try
+                {
+                    window.Show();
+                    window.UpdateLayout();
+                    dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                    var combo = Walk<ComboBox>(window).Single(control => ReferenceEquals(control.ItemsSource, vm.Cheats));
+                    combo.IsDropDownOpen = true;
+                    combo.UpdateLayout();
+                    dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                    Assert(combo.IsVisible && combo.IsDropDownOpen && combo.Items.Count == vm.Cheats.Count &&
+                        vm.Cheats.Count == expected.Lookup && combo.Items.Cast<NclManagedPatchCheatChoice>()
+                            .SequenceEqual(vm.Cheats), "Actual NCL dialog selector lost or replaced VM definitions.");
+                    var hidden = vm.Cheats.Count(cheat => !cheat.CanConvert);
+                    var displayed = combo.Items.Cast<NclManagedPatchCheatChoice>().Count(cheat => !cheat.CanConvert);
+                    var identities = vm.Cheats.Select(ChoiceKey).ToArray();
+                    running = true;
+                    // Re-enter the actual bundled discovery command on the same VM.
+                    vm.SelectedSource = vm.Sources.Single(source => source.IsExternal);
+                    vm.UseBundledCmd.Execute(null);
+                    Pump(dispatcher, vm.CurrentOperation);
+                    window.UpdateLayout();
+                    dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                    Assert(identities.SequenceEqual(vm.Cheats.Select(ChoiceKey), StringComparer.Ordinal) &&
+                        combo.Items.Count == expected.Lookup && !Directory.Exists(fakeRoot),
+                        "Simulated RPCS3 running state changed discovery or created RPCS3 files.");
+                    traces.Add(new Trace(target.Serial, target.Version, target.Title, language,
+                        expected.Parser, expected.Parser, expected.Corpus, expected.Lookup,
+                        vm.Cheats.Count, combo.Items.Count, hidden, displayed, combo.Items.Count,
+                        !Directory.Exists(fakeRoot)));
+                    combo.IsDropDownOpen = false;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+        }
+        return traces;
+    }
+
     private static IEnumerable<T> Walk<T>(DependencyObject root) where T : DependencyObject
     {
         if (root is T match)
@@ -364,7 +388,7 @@ internal static class NclSourceDiscoveryT
         if (!task.IsCompleted)
         {
             var frame = new DispatcherFrame();
-            _ = task.ContinueWith(_ => dispatcher.BeginInvoke(new Action(() => frame.Continue = false)), TaskScheduler.Default);
+            _ = task.ContinueWith(_ => dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => frame.Continue = false)), TaskScheduler.Default);
             Dispatcher.PushFrame(frame);
         }
         task.GetAwaiter().GetResult();

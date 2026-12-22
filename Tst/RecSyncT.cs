@@ -140,7 +140,10 @@ internal static class RecSyncT
                !WikiSvc.IsSyncValue("Core", "Max SPURS Threads", "four") &&
                WikiSvc.IsSyncValue("Core", "Libraries Control", "libaudio.sprx:lle, libvdec.sprx:lle") &&
                !WikiSvc.IsSyncValue("Core", "Libraries Control", "libvdec.sprx:hle") &&
-               !WikiSvc.IsSyncValue("VFS", "Emulate HDD Read Speed", "true"),
+               // 2026-12-15: Emulate HDD Read Speed is mapped (build-gated at write
+               // time); the companion "SPU MMIO Delay" stays outside the map.
+               WikiSvc.IsSyncValue("VFS", "Emulate HDD Read Speed", "true") &&
+               !WikiSvc.IsSyncValue("Core", "SPU MMIO Delay", "100"),
             "Sync values must come from verified domains only.");
     }
 
@@ -383,8 +386,14 @@ internal static class RecSyncT
                 }
             }
 
-            Assert(data!.Quarantine.Any(item => item.Serial == "BLES00978" && item.Section == "VFS" && item.Reason == RecSyncReason.UnsupportedSetting),
-                "Settings R3Config does not support must be quarantined.");
+            // Contract change 2026-12-15: BLES00978's only fixture setting,
+            // VFS/Emulate BD-ROM Read Speed, was the UnsupportedSetting example.
+            // It is now mapped (written only on builds that declare it), so it
+            // must no longer be UnsupportedSetting; RecSyncT.PartialConfig and
+            // Rpcs3SettingSupportT keep UnsupportedSetting covered with keys
+            // that stay outside the map.
+            Assert(!data!.Quarantine.Any(item => item.Serial == "BLES00978" && item.Section == "VFS" && item.Reason == RecSyncReason.UnsupportedSetting),
+                "A mapped Config API key must not be quarantined as unsupported.");
             Assert(effective.Rec.SelectMany(rec => rec.Changes).Count(change => change.Origin == RecOrigin.Sync) == applied.Length,
                 "Every applied value must be marked as a local sync change.");
             Assert(fake.Requests.All(request => request.Uri.Host is "api.rpcs3.net" or "wiki.rpcs3.net" or "raw.githubusercontent.com") &&
@@ -744,6 +753,9 @@ internal static class RecSyncT
     // c673da45 lacks). R3Config cannot write such keys, so it must not apply
     // the rest of that config either: the game is quarantined as a partial
     // config and its earlier API overrides fall back to the baseline.
+    // Contract change 2026-12-15: those two keys are now mapped and gated by
+    // the installed build at write time (Rpcs3SettingSupportT), so the fixture
+    // uses "SPU MMIO Delay", a real RPCS3 key that stays outside the map.
     private static void PartialConfig()
     {
         var baseline = Shipped.Value;
@@ -754,7 +766,7 @@ internal static class RecSyncT
                            game.Settings.All(setting => WikiSvc.TryGetSyncTarget(setting.Section, setting.Key, out _) && setting.Key != "Strict Rendering Mode"))
             .Select(game => game.Serial)
             .First(item => !pageKeys[baseline.Find(item)!.WikiName].Contains("Strict Rendering Mode"));
-        Assert(!WikiSvc.TryGetSyncTarget("Core", "SPU MMIO Delay Enabled", out _),
+        Assert(!WikiSvc.TryGetSyncTarget("Core", "SPU MMIO Delay", out _),
             "The partial-config fixture needs a key R3Config cannot write.");
 
         ConfigApiSnapshot Snapshot(bool partial, long timestamp) => ConfigApiParser.Parse(ApiBody(games =>
@@ -762,7 +774,7 @@ internal static class RecSyncT
             var config = AddVideo(Config(games, serial), "Strict Rendering Mode: true");
             games[serial] = new JsonObject
             {
-                ["config"] = partial ? config + "\nCore:\n  SPU MMIO Delay Enabled: true" : config
+                ["config"] = partial ? config + "\nCore:\n  SPU MMIO Delay: 100" : config
             };
         }, timestamp));
         string? Effective(RecSyncStoreData store) =>
@@ -774,7 +786,7 @@ internal static class RecSyncT
         Assert(Effective(first.Store) is null &&
                first.Store.Overrides.All(item => item.Serial != serial) &&
                first.Quarantine.Any(item => item.Serial == serial && item.Key == "Strict Rendering Mode" && item.Reason == RecSyncReason.PartialConfig) &&
-               first.Quarantine.Any(item => item.Serial == serial && item.Key == "SPU MMIO Delay Enabled" && item.Reason == RecSyncReason.UnsupportedSetting),
+               first.Quarantine.Any(item => item.Serial == serial && item.Key == "SPU MMIO Delay" && item.Reason == RecSyncReason.UnsupportedSetting),
             "A game config with a key R3Config cannot write must be quarantined as partial, not applied in part.");
 
         var whole = RecSyncMerge.ApplyConfigApi(baseline, first.Store, Snapshot(partial: false, 1792565416), Now);

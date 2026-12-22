@@ -1145,7 +1145,8 @@ internal static class HCanTst
             Assert(
                 launcher.ExecutablePath == Path.GetFullPath(exePath) &&
                 launcher.WorkingDirectory == Path.GetFullPath(root) &&
-                launcher.BootTarget == "%RPCS3_GAMEID%:BLES01465",
+                launcher.BootTarget == "%RPCS3_GAMEID%:BLES01465" &&
+                !launcher.NoGui,
                 "RPCS3 launch must pass its executable, data root, and official GAMEID token without probing the library path.");
 
             Assert(
@@ -1659,6 +1660,30 @@ internal static class HCanTst
                 !controller.IsRunning(ping, other.Id, started.AddSeconds(10)),
                 "The owned-process controller must leave a process alone when its executable path or start time is not the launched identity.");
 
+            // Windows can refuse to show the path of a running process. That
+            // proves no identity: it is not attached and never killed, and an
+            // attached one is not reported as ended or stopped.
+            var blind = new Rpcs3OwnedProcessController(_ => null);
+            var unreadable = await blind.StopAsync(
+                ping, other.Id, started, TimeSpan.FromMilliseconds(50), CancellationToken.None);
+            other.Refresh();
+            Assert(
+                !blind.TryAttach(ping, other.Id, out _) &&
+                blind.IsRunning(ping, other.Id, started) &&
+                !blind.IsGameStartupReady(ping, other.Id, started) &&
+                !unreadable.Stopped && !unreadable.Forced && !string.IsNullOrWhiteSpace(unreadable.Error) &&
+                !other.HasExited,
+                "A process whose path cannot be read must be neither accepted, nor killed, nor reported as ended.");
+
+            // Both readers name the same running file, and a path to another
+            // file is a mismatch, not an unknown.
+            Assert(
+                ProcessImagePath.Compare(other, ping) == ProcessImageMatch.Match &&
+                ProcessImagePath.Compare(other, ping, ProcessImagePath.QueryImageName) == ProcessImageMatch.Match &&
+                ProcessImagePath.Compare(other, foreignExe) == ProcessImageMatch.Mismatch &&
+                ProcessImagePath.Compare(other, ping, _ => string.Empty) == ProcessImageMatch.Unreadable,
+                "The limited path query must agree with the module path.");
+
             // Positive control: the matching identity is stopped. A windowless
             // process cannot take the graceful close, so the stop is forced.
             var owned = await controller.StopAsync(
@@ -1666,6 +1691,10 @@ internal static class HCanTst
             Assert(
                 owned.Stopped && owned.Forced && other.WaitForExit(5000),
                 "The owned-process controller must stop the launched identity, forcing it only after the graceful close is unavailable.");
+            Assert(
+                !blind.IsRunning(ping, other.Id, started) &&
+                (await blind.StopAsync(ping, other.Id, started, TimeSpan.FromMilliseconds(50), CancellationToken.None)).Stopped,
+                "A process that ended is ended, readable or not.");
         }
         finally
         {
@@ -3634,17 +3663,22 @@ internal static class HCanTst
 
         public string? BootTarget { get; private set; }
 
+        public bool NoGui { get; private set; }
+
         public int StartCalls { get; private set; }
 
         public int Start(
             string executablePath,
             string workingDirectory,
-            string bootTarget)
+            string bootTarget,
+            bool noGui,
+            string? configPath = null)
         {
             StartCalls++;
             ExecutablePath = executablePath;
             WorkingDirectory = workingDirectory;
             BootTarget = bootTarget;
+            NoGui = noGui;
             return 4242;
         }
     }

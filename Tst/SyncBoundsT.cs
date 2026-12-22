@@ -69,7 +69,15 @@ internal static class SyncBoundsT
         ("Audio", "Desired Audio Buffer Duration", "Int", "34", "4", "250"), // 276
         ("Audio", "Enable Time Stretching", "Bool", "false", null, null), // 277
         ("Audio", "Time Stretching Threshold", "Int", "75", "0", "100"), // 279
-        ("Miscellaneous", "Silence All Logs", "Bool", "false", null, null) // 393
+        ("Miscellaneous", "Silence All Logs", "Bool", "false", null, null), // 393
+
+        // Config API keys mapped 2026-12-15, gated by build (Rpcs3SettingSupport).
+        // Line numbers here are system_config.h at 0ca5eb0e (v0.0.43-20663).
+        ("VFS", "Emulate HDD Read Speed", "Bool", "false", null, null), // 111
+        ("VFS", "Emulate BD-ROM Read Speed", "Bool", "false", null, null), // 112
+        ("Video", "Disable Blit Engine Upscaling", "Bool", "false", null, null), // 190
+        ("Core", "MFC Commands Shuffling Limit", "Int", "0", "0", "16"), // 63
+        ("Core", "SPU MMIO Delay Enabled", "Bool", "false", null, null) // 41
     ];
 
     public static void Run()
@@ -81,8 +89,9 @@ internal static class SyncBoundsT
 
     private static void BuiltInDefaultsMatchSnapshot()
     {
-        Assert(Snapshot.Length == 50,
-            "The RPCS3 snapshot must cover the 50 non-Enum keys that matched system_config.h.");
+        // 55 since 2026-12-15: the five build-gated Config API keys joined the 50.
+        Assert(Snapshot.Length == 55,
+            "The RPCS3 snapshot must cover the 55 non-Enum keys that matched system_config.h.");
 
         foreach (var row in Snapshot)
         {
@@ -141,8 +150,9 @@ internal static class SyncBoundsT
             }
         }
 
-        Assert(numeric == 14 && WikiSvc.NumericBounds.Count == 14,
-            "Fourteen numeric settings carry RPCS3 limits, in the snapshot and in the shared table.");
+        // 15 since 2026-12-15: MFC Commands Shuffling Limit (cfg::uint<0, 16>) joined the 14.
+        Assert(numeric == 15 && WikiSvc.NumericBounds.Count == 15,
+            "Fifteen numeric settings carry RPCS3 limits, in the snapshot and in the shared table.");
     }
 
     private static void IntegerLimits(string section, string key, int min, int max)

@@ -177,7 +177,7 @@ internal static class MainTabKeyboardUiT
 
     private static void Activate(Window window)
     {
-        WindowCapture.Foreground(new WindowInteropHelper(window).Handle);
+        _ = WindowCapture.TryForegroundOwn(new WindowInteropHelper(window).Handle);
         window.Activate();
         Settle(window);
     }

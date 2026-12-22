@@ -140,10 +140,19 @@ internal static class WindowCapture
         }
     }
 
-    // Real keyboard input to the foreground window: Tab, or Shift+Tab.
+    // Real keyboard input: Tab, or Shift+Tab. The keys go to whatever is in
+    // front, so nothing is sent unless that is the expected window of the
+    // expected process.
     public static void PressTab(
+        IntPtr window,
+        int processId,
         bool shift)
     {
+        if (!IsInFront(window, processId))
+        {
+            throw new InvalidOperationException("The window under test is not in front, so no key was sent.");
+        }
+
         var inputs = new List<KeyInput>();
         if (shift)
         {
@@ -179,10 +188,47 @@ internal static class WindowCapture
         };
     }
 
+    // For a test that sends real keys afterwards: ends unless the window of
+    // that process is really in front.
     public static void Foreground(
+        IntPtr window,
+        int processId)
+    {
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            if (BelongsTo(window, processId) && SetForegroundWindow(window) && IsInFront(window, processId))
+            {
+                return;
+            }
+
+            Thread.Sleep(100);
+        }
+
+        throw new InvalidOperationException("The window under test could not be brought to the front.");
+    }
+
+    // For a window of this test process that only receives input created inside
+    // WPF. Windows may refuse; the caller checks the focus it needs.
+    public static bool TryForegroundOwn(
         IntPtr window)
     {
-        _ = SetForegroundWindow(window);
+        return BelongsTo(window, Environment.ProcessId) && SetForegroundWindow(window);
+    }
+
+    public static IntPtr DesktopShell() => GetShellWindow();
+
+    public static bool IsInFront(
+        IntPtr window,
+        int processId)
+    {
+        return BelongsTo(window, processId) && GetForegroundWindow() == window;
+    }
+
+    public static bool BelongsTo(
+        IntPtr window,
+        int processId)
+    {
+        return window != IntPtr.Zero && GetWindowThreadProcessId(window, out var owner) != 0 && owner == (uint)processId;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -267,6 +313,15 @@ internal static class WindowCapture
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetForegroundWindow(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetShellWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetDC(IntPtr window);

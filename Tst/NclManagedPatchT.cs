@@ -234,9 +234,39 @@ internal static class NclManagedPatchT
             !File.Exists(install.PatCfg),
             "Expected exact PPU evidence drift after Preview to abort Apply before any RPCS3 mutation.");
 
+        // The same game booted again: equal segments and hash, so equal patch
+        // text, but the preview was measured against another boot.
         File.WriteAllText(
             logPath,
-            logBefore,
+            logBefore + logBefore.Replace("X ", "Y ", StringComparison.Ordinal),
+            new UTF8Encoding(false));
+
+        var applyRebootRejected = false;
+        try
+        {
+            _ = useCase.Apply(
+                preview,
+                install);
+        }
+        catch (IOException ex) when (
+            ex.Message.Contains(
+                "PPU evidence changed after Preview",
+                StringComparison.Ordinal))
+        {
+            applyRebootRejected = true;
+        }
+
+        Assert(
+            applyRebootRejected &&
+            guard.Calls == 0 &&
+            !File.Exists(managedPath) &&
+            !File.Exists(install.PatCfg),
+            "Expected a reboot of the same game after Preview to abort Apply before any RPCS3 mutation.");
+
+        // Lines the same boot logs later do not invalidate the preview.
+        File.WriteAllText(
+            logPath,
+            logBefore + "X sys_fs: a later line of the same boot\n",
             new UTF8Encoding(false));
 
         var apply = useCase.Apply(

@@ -117,12 +117,44 @@ internal static class NclHardeningT
         var large = Path.Combine(root, "large.log");
         using (var stream = File.Create(large))
         {
-            stream.SetLength(64L * 1024 * 1024 + 1);
+            stream.SetLength(NclPpuAddressDomainEvidenceCollector.MaxLogBytes + 1);
         }
 
         Assert(NclPpuAddressDomainEvidenceCollector.CollectFile(large, Serial, Key).Code ==
                NclPpuDomainEvidenceCode.LogTooLarge,
             "The PPU evidence log read must stay bounded.");
+        Assert(NclPpuAddressDomainEvidenceCollector.HashLog(large) is null, "A log above the limit gives no digest.");
+        using (var stream = File.Create(large))
+        {
+            stream.SetLength(9L * 1024 * 1024);
+        }
+
+        Assert(NclPpuAddressDomainEvidenceCollector.CollectFile(large, Serial, Key).Code ==
+               NclPpuDomainEvidenceCode.ReadFailed,
+            "A file without lines is not held in memory.");
+
+        // A long play session: the boot is at the end, above the old 64 MiB limit.
+        using (var writer = new StreamWriter(large, append: false, new UTF8Encoding(false), 1 << 20))
+        {
+            writer.Write(Session("BLUS30000", Hash, Seg1));
+            var filler = string.Concat(Enumerable.Repeat("S 0:10:00.000000 {PPU[0x1000000]} sceNp TODO: a line of an ordinary session\n", 1000));
+            for (var written = 0L; written < 66L * 1024 * 1024; written += filler.Length)
+            {
+                writer.Write(filler);
+            }
+
+            writer.Write(Session(Serial, Hash, Seg1));
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        var late = NclPpuAddressDomainEvidenceCollector.CollectFile(large, Serial, Key);
+        allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        Assert(late.IsOk && late.Domains.Count == 1 && late.Origin?.LogSha256 == NclPpuAddressDomainEvidenceCollector.HashLog(large) &&
+               late.Origin?.BootRecordSha256 == Collect(Session(Serial, Hash, Seg1)).Origin?.BootRecordSha256,
+            "Evidence behind 66 MiB of log is the evidence of its own boot.");
+        Console.WriteLine($"NCL evidence from a {new FileInfo(large).Length >> 20} MiB log allocated {allocated >> 20} MiB in total.");
+        File.Delete(large);
+        LineEndings(root);
 
         var locked = Path.Combine(root, "locked.log");
         File.WriteAllText(locked, Session(Serial, Hash, Seg1));
@@ -137,6 +169,50 @@ internal static class NclHardeningT
                    Path.Combine(root, "missing.log"), Serial, Key).Code ==
                NclPpuDomainEvidenceCode.ReadFailed,
             "A missing log must fail closed.");
+    }
+
+    // CRLF, LF and CR cut the same lines wherever they fall in the reader's
+    // buffer, and the last line needs no ending.
+    private static void LineEndings(string root)
+    {
+        var path = Path.Combine(root, "endings.log");
+
+        // Answered before the first line: refused, with the digest of the whole file.
+        File.WriteAllText(path, new string('x', 300_000) + "\n" + Session(Serial, Hash, Seg1));
+        var refused = NclPpuAddressDomainEvidenceCollector.CollectFile(path, Serial, "PPU-not-a-key");
+        Assert(refused.Code == NclPpuDomainEvidenceCode.InvalidRunKey &&
+               refused.Origin?.LogSha256 is { } digest && digest == NclPpuAddressDomainEvidenceCollector.HashLog(path),
+            $"A malformed key is refused, not thrown: {refused.Code}.");
+        var expected = Collect(Session(Serial, Hash, Seg1, Seg2));
+        Assert(expected.IsOk && expected.Domains.Count == 2, "The reference text proves two segments.");
+        foreach (var ending in new[] { "\r\n", "\n", "\r" })
+        {
+            for (var shift = 8185; shift <= 8195; shift++)
+            {
+                var text = new string('x', shift) + ending + Session(Serial, Hash, Seg1, Seg2).TrimEnd('\n').Replace("\n", ending, StringComparison.Ordinal);
+                File.WriteAllText(path, text, new UTF8Encoding(false));
+                var read = NclPpuAddressDomainEvidenceCollector.CollectFile(path, Serial, Key);
+                Assert(read.IsOk && read.Domains.SequenceEqual(expected.Domains) &&
+                       read.Origin?.BootRecordSha256 == expected.Origin?.BootRecordSha256,
+                    $"Line ending {ending.Length}/{(int)ending[0]} at {shift} changes nothing.");
+            }
+        }
+
+        // The newest boot that logs the wanted version supplies the evidence;
+        // a newer boot of another version neither supplies nor hides it.
+        string Boot(string version, string hash, string segment) => Session(Serial, hash, $"X SYS: Version: APP_VER={version} VERSION=01.00\n", segment);
+        var log = Boot("01.00", Hash, Seg1) + Boot("01.02", Hash, Seg2) + Boot("01.01", OtherHash, Seg2);
+        NclPpuDomainEvidenceResult At(string version) => NclPpuAddressDomainEvidenceCollector.CollectText(log, Serial, Key, null, version);
+        Assert(At("01.00") is { IsOk: true } old && old.Domains.Single().GuestStart == 0x10000 &&
+               At("01.02") is { IsOk: true } wanted && wanted.Domains.Single().GuestStart == 0xED0000 &&
+               At("01.01").Code == NclPpuDomainEvidenceCode.HashNotFound && At("01.03").Code == NclPpuDomainEvidenceCode.SessionNotFound,
+            "Each version reads its own newest boot.");
+
+        // A malformed segment counts only in the boot that is chosen.
+        const string Broken = "X ppu_loader: ** Segment: p_type=0x1, p_vaddr=?\n";
+        Assert(Collect(Session(Serial, Hash, Broken) + Session(Serial, Hash, Seg1)).IsOk &&
+               Collect(Session(Serial, Hash, Seg1) + Session(Serial, Hash, Broken)).Code == NclPpuDomainEvidenceCode.InvalidSegment,
+            "Only the newest boot decides.");
     }
 
     private static void RunKeyCandidateLimit(string root)

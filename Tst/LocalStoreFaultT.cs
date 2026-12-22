@@ -23,6 +23,7 @@ internal static class LocalStoreFaultT
         Directory.CreateDirectory(root);
         try
         {
+            AtomicWrites(Path.Combine(root, "atomic"));
             UiPrefsFaults(Path.Combine(root, "uiprefs"));
             SettingsFaults(Path.Combine(root, "settings"));
             DiscoveryStoreFaults(Path.Combine(root, "discovery"));
@@ -37,6 +38,59 @@ internal static class LocalStoreFaultT
         Console.WriteLine(
             "Local store failure injection PASS (UiPrefs, settings, H-Canary discovery, RecSync: " +
             "locked, read-only, temp creation failure, leftover temp, corrupt, oversized, failed replace, recovery).");
+    }
+
+    // The shared writer: the target is the old file or the new one, whatever
+    // step fails, and the first failure is the one that is reported.
+    private static void AtomicWrites(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "data.bin");
+        byte[] first = [1, 2, 3], second = [4, 5];
+        foreach (var commit in new[] { AtomicCommit.Move, AtomicCommit.Replace })
+        {
+            File.Delete(path);
+            AtomicFile.Write(path, first, commit);
+            Check(File.ReadAllBytes(path).AsSpan().SequenceEqual(first), $"Atomic {commit}: a missing target is created.");
+
+            string? staged = null;
+            var stopped = Capture(() => AtomicFile.Write(path, second, commit, temp =>
+            {
+                staged = temp;
+                Check(Path.GetDirectoryName(temp) == folder && File.ReadAllBytes(temp).AsSpan().SequenceEqual(second) &&
+                      File.ReadAllBytes(path).AsSpan().SequenceEqual(first),
+                    $"Atomic {commit}: the check sees the whole new file before the target changes.");
+                throw new InvalidDataException("refused");
+            }));
+            Check(stopped is InvalidDataException { Message: "refused" } && staged is not null && !File.Exists(staged) &&
+                  File.ReadAllBytes(path).AsSpan().SequenceEqual(first),
+                $"Atomic {commit}: a refused file leaves the target and no temporary file.");
+
+            // The temporary file cannot be deleted: the refusal is still what is reported.
+            FileStream? held = null;
+            var hidden = Capture(() => AtomicFile.Write(path, second, commit, temp =>
+            {
+                held = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.Read);
+                throw new InvalidDataException("refused");
+            }));
+            held?.Dispose();
+            Check(hidden is InvalidDataException { Message: "refused" }, $"Atomic {commit}: a failed cleanup hid the reason ({hidden?.GetType().Name}).");
+            foreach (var left in Directory.EnumerateFiles(folder, ".data.bin.*.tmp").ToArray())
+            {
+                File.Delete(left);
+            }
+
+            AtomicFile.Write(path, second, commit);
+            Check(File.ReadAllBytes(path).AsSpan().SequenceEqual(second) && NoTemp(folder, "data.bin"), $"Atomic {commit}: the new content replaces the old.");
+        }
+
+        var backup = Path.Combine(folder, "data.bak");
+        AtomicFile.Write(path, first, AtomicCommit.Replace, backup: backup);
+        Check(File.ReadAllBytes(backup).AsSpan().SequenceEqual(second) && File.ReadAllBytes(path).AsSpan().SequenceEqual(first),
+            "Atomic Replace: the old file becomes the backup.");
+        Check(Capture(() => AtomicFile.Write(path, second, AtomicCommit.Move, backup: backup)) is ArgumentException &&
+              Capture(() => AtomicFile.Write(Path.Combine(folder, "missing", "data.bin"), second, AtomicCommit.Move)) is DirectoryNotFoundException,
+            "Atomic: a move keeps no backup, and a missing folder is not created.");
     }
 
     private static void UiPrefsFaults(string folder)

@@ -23,6 +23,13 @@ using R3Config.Tests;
 
 internal static partial class Program
 {
+    static void RunAnalysisBusyCases(TestRunner runner, string root)
+    {
+        var env = runner.RunValue(nameof(MakeEnv), () => MakeEnv(root));
+        var cat = runner.RunValue(nameof(Cat_All), () => Cat_All(env));
+        runner.RunCase(nameof(AnlzBusy), () => AnlzBusy(env, cat));
+    }
+
     static void AnlzBusy(
         SmokeEnv env,
         CatState cat)

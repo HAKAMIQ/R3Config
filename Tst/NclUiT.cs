@@ -1203,7 +1203,7 @@ internal static class NclUiT
             var frame = new DispatcherFrame();
             _ = task.ContinueWith(
                 _ => dispatcher.BeginInvoke(
-                    new Action(() => frame.Continue = false)),
+                    DispatcherPriority.Background, new Action(() => frame.Continue = false)),
                 TaskScheduler.Default);
             Dispatcher.PushFrame(frame);
         }
@@ -1255,7 +1255,7 @@ internal static class NclUiT
                 };
                 var task = vm.InitializeAsync();
                 var frame = new DispatcherFrame();
-                _ = task.ContinueWith(_ => dispatcher.BeginInvoke(new Action(() => frame.Continue = false)),
+                _ = task.ContinueWith(_ => dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => frame.Continue = false)),
                     TaskScheduler.Default);
                 Dispatcher.PushFrame(frame);
                 Assert(task.IsCompletedSuccessfully && !vm.IsBusy && vm.CanEdit &&

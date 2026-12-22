@@ -15,6 +15,8 @@
     <ProjectReference Include="..\App\R3App.csproj" />
     <ProjectReference Include="..\Core\R3Core.csproj" />
     <ProjectReference Include="..\Script\ArtImport\R3ArtImport.csproj" />
+    <!-- Track 2 read-only PINE helper: tested here against FakePineServer only. -->
+    <ProjectReference Include="..\Script\PineHelper\R3PineHelper.csproj" />
   </ItemGroup>
 
   <!-- Test-only tools; never referenced by App, Core or the release package.

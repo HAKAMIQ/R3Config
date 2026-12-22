@@ -42,7 +42,7 @@ internal static class ReleasePrivacyScanner
 {
     public const string MappedSourceRoot = "/_/";
     private static readonly Guid SourceLinkKind = new("CC110556-A091-4D38-9FEC-25AB9A351A6A");
-    private static readonly HashSet<string> ProjectAssemblies = new(StringComparer.OrdinalIgnoreCase) { "R3Config", "R3Core" };
+    private static readonly HashSet<string> ProjectAssemblies = new(StringComparer.OrdinalIgnoreCase) { "R3Config", "R3Core", "R3PineHelper" };
 
     // The only project mapping: {"documents":{"/_/*":"<raw URL at a full commit SHA>/*"}}.
     private static readonly Regex ProjectSourceLinkUrl = new(

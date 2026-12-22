@@ -149,17 +149,7 @@ internal static partial class Program
                     StringComparison.OrdinalIgnoreCase))
             {
                 var tempRoot = context.CreateTempRoot("R3ConfigAnalysisBusy");
-                var analysisEnv = runner.RunValue(
-                    nameof(MakeEnv),
-                    () => MakeEnv(tempRoot));
-                var analysisCat = runner.RunValue(
-                    nameof(Cat_All),
-                    () => Cat_All(analysisEnv));
-                runner.RunCase(
-                    nameof(AnlzBusy),
-                    () => AnlzBusy(
-                        analysisEnv,
-                        analysisCat));
+                RunAnalysisBusyCases(runner, tempRoot);
                 Console.WriteLine("Analysis busy-stage test passed.");
                 return;
             }
@@ -297,6 +287,12 @@ internal static partial class Program
             WikiNotesParserT.RunCases(runner, null);
             runner.RunCase(nameof(GameSettingsUiT), GameSettingsUiT.Run);
             NoteCases.RunAll(runner);
+            RunAnalysisBusyCases(runner, context.CreateTempRoot("R3ConfigAnalysisBusy"));
+            var discoveryRoot = context.CreateTempRoot("R3ConfigDiscovery");
+            runner.RunCase(nameof(WikiExplicitSerial_Runtime), () => WikiExplicitSerial_Runtime(discoveryRoot));
+            runner.RunCase(nameof(WikiScope_Restrictions), () => WikiScope_Restrictions(discoveryRoot));
+            runner.RunCase(nameof(Settings_AllCatalogDiscovery), () => Settings_AllCatalogDiscovery(discoveryRoot));
+            runner.RunCase(nameof(Patch_CorpusDiscovery), () => Patch_CorpusDiscovery(discoveryRoot, null));
             runner.RunCase(nameof(Rpcs3BuildCatalogT), Rpcs3BuildCatalogT.Run);
             runner.RunCase(nameof(RuntimeContextT), RuntimeContextT.Run);
             runner.RunCase(nameof(HostCpuT), HostCpuT.Run);
@@ -335,6 +331,8 @@ internal static partial class Program
             runner.RunCase(nameof(Can_Txn), () => Can_Txn(smokeRoot));
             runner.RunCase(nameof(Bkp_Rst), () => Bkp_Rst(smokeRoot));
             runner.RunCase(nameof(Bkp_Del), () => Bkp_Del(smokeRoot));
+            runner.RunCase(nameof(MainCommandsT), () => MainCommandsT.Run(smokeRoot));
+            runner.RunCase(nameof(ResourceStabilityT), () => ResourceStabilityT.Run(smokeRoot));
             runner.RunCase(nameof(Bkp_LegacyRetention), () => Bkp_LegacyRetention(smokeRoot));
             runner.RunCase(nameof(Bkp_NameGregorian), () => Bkp_NameGregorian(smokeRoot));
             runner.RunCase(nameof(Bkp_LegacyHijri), () => Bkp_LegacyHijri(smokeRoot));

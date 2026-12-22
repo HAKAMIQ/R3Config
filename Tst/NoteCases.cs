@@ -53,6 +53,9 @@ internal static class NoteCases
             case "--sync-bounds-only":
                 runner.RunCase(nameof(SyncBoundsT), SyncBoundsT.Run);
                 return true;
+            case "--setting-support-only":
+                runner.RunCase(nameof(Rpcs3SettingSupportT), Rpcs3SettingSupportT.Run);
+                return true;
             default:
                 return false;
         }
@@ -65,6 +68,7 @@ internal static class NoteCases
         runner.RunCase(nameof(ReviewedNotesImportT), ReviewedNotesImportT.Run);
         runner.RunCase(nameof(WikiLabelLinkT), WikiLabelLinkT.Run);
         runner.RunCase(nameof(SyncBoundsT), SyncBoundsT.Run);
+        runner.RunCase(nameof(Rpcs3SettingSupportT), Rpcs3SettingSupportT.Run);
         runner.RunCase(nameof(NoteRevealT), NoteRevealT.Run);
         runner.RunCase(nameof(NoteBidiT), NoteBidiT.Run);
         runner.RunCase(nameof(WikiRangeGuidanceT), WikiRangeGuidanceT.Run);

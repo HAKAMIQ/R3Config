@@ -72,7 +72,7 @@ internal static partial class Rpcs3KnowledgeGen
             bool.Parse(row["DeclaredAtFrozenHead"]),
             row["LastChangeBuild"].Length == 0 ? null : int.Parse(row["LastChangeBuild"], CultureInfo.InvariantCulture),
             row["LastChangeCommit"].Length == 0 ? null : row["LastChangeCommit"],
-            row["Evidence"])).ToArray();
+            row["Evidence"])).Select(CorrectSetting).ToArray();
 
         var scalingRows = Csv(Path.Combine(cpuDir, "05-Thread-Scaling.csv"));
         var scaling = scalingRows.Select(row =>
@@ -129,6 +129,19 @@ internal static partial class Rpcs3KnowledgeGen
     }
 
     // "30.0" is 30; a range such as "30-60" is kept as written, never turned into a number.
+    // Verified correction (2026-12-15). The frozen lifecycle scan searched YAML key names, so it found
+    // no history for the Wiki term "delay each odd mfc command". The term is the RPCS3 GUI checkbox
+    // label "Delay Each Odd MFC Command" (rpcs3qt settings_dialog.ui/.cpp at 0ca5eb0e), which writes
+    // Core/MFC Commands Shuffling Limit = 1. It is not a removed setting, so no lifecycle build is set.
+    internal const string MfcLabelEvidence =
+        "GUI_LABEL_OF_YAML_KEY: Core/MFC Commands Shuffling Limit = 1 (RPCS3 settings_dialog checkbox, " +
+        "since 5f729d4dbf38bccce4f4e5a2726ec7d11242c4e2, build 12788); no YAML key has this name";
+
+    private static SettingLifecycleFact CorrectSetting(SettingLifecycleFact fact) =>
+        fact.WikiKey == "delay each odd mfc command"
+            ? fact with { DisplayName = "Delay Each Odd MFC Command", Evidence = MfcLabelEvidence }
+            : fact;
+
     private static string? Fps(string raw)
     {
         var text = raw.Trim();

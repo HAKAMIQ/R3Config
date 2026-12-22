@@ -1,3 +1,4 @@
+using System.IO;
 using ArchUnitNET.Domain;
 using ArchUnitNET.Fluent;
 using ArchUnitNET.Loader;
@@ -36,8 +37,50 @@ internal static class ArchContractT
         "R3Config.Svc.Rpcs3MutationGuard"
     ];
 
+    // Commands no screen binds, each with the reason it stays. A command that is
+    // neither bound nor listed here is a function the user cannot reach.
+    private static readonly Dictionary<string, string> CommandsWithoutControl = new(StringComparer.Ordinal)
+    {
+        ["MainVm.LaunchGameCmd"] = "The main window starts a game with PlayCmd; the NCL window runs this one through its host.",
+        ["MainVm.HashRefreshCmd"] = "The NCL window runs it through its host.",
+        ["MainVm.SelCmd"] = "The plan selects the automatic recommendations itself when it loads.",
+        ["MainVm.ClearCmd"] = "Each row clears its own choice; a plan with no choice applies nothing.",
+        ["MainVm.WikiCmd"] = "A local Wiki build would replace the synchronized recommendations without the Wiki parity gate.",
+        ["MainVm.BuildCmd"] = "Second half of WikiCmd.",
+        ["MainVm.CanImp"] = "Kept off the patch screen by contract (Program.AppPatch); Canary files are imported in their own window.",
+        ["LogDiagVm.ShowEvidenceCmd"] = "The Evidence tab itself is the control.",
+        ["NclImportVm.UseBundledCmd"] = "The window runs it when the bundled source is chosen."
+    };
+
+    private static void CommandsHaveControls()
+    {
+        var app = Path.Combine(GameLaunchT.FindRepo(), "App");
+        string[] Sources(string folder, string pattern) => Directory
+            .EnumerateFiles(Path.Combine(app, folder), pattern, SearchOption.AllDirectories)
+            .Where(file => !file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
+                           !file.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            .Select(File.ReadAllText)
+            .ToArray();
+        var screens = string.Join('\n', [.. Sources(".", "*.xaml"), .. Sources("View", "*.cs"), .. Sources("Ctrl", "*.cs")]);
+        var words = System.Text.RegularExpressions.Regex.Matches(screens, @"\w+").Select(match => match.Value).ToHashSet(StringComparer.Ordinal);
+        var commands = AppAssembly.GetTypes()
+            .Where(type => type is { IsClass: true, IsNestedPrivate: false } && type.Namespace == "R3Config.Vm")
+            .SelectMany(type => type.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)
+                .Where(property => typeof(System.Windows.Input.ICommand).IsAssignableFrom(property.PropertyType))
+                .Select(property => (Name: $"{type.Name}.{property.Name}", Shown: words.Contains(property.Name))))
+            .ToArray();
+        var unreachable = commands.Where(command => !command.Shown && !CommandsWithoutControl.ContainsKey(command.Name)).Select(command => command.Name).ToArray();
+        var stale = CommandsWithoutControl.Keys.Where(name => !commands.Any(command => command.Name == name && !command.Shown)).ToArray();
+        if (commands.Length < 40 || unreachable.Length > 0 || stale.Length > 0)
+        {
+            throw new InvalidOperationException(
+                $"{commands.Length} commands; without a control or a reason: {string.Join(", ", unreachable)}; listed but bound or gone: {string.Join(", ", stale)}.");
+        }
+    }
+
     public static void Run()
     {
+        CommandsHaveControls();
         var architecture = Arch.Value;
         var failures = new List<string>();
 
@@ -57,6 +100,14 @@ internal static class ArchContractT
 
         var writers = "^(" + string.Join("|", Rpcs3Writers.Select(System.Text.RegularExpressions.Regex.Escape)) + ")$";
 
+        // H-Canary authoring writes RPCS3 patch files only through Save and
+        // Delete. Application use cases call them after Rpcs3MutationGuard.CheckCan;
+        // ViewModels may still use the file-free Validate and Generate.
+        var hCanaryWrites = MethodMembers().That()
+            .AreDeclaredIn(typeof(R3Config.Svc.HCanaryPatchAuthoringService)).And()
+            .HaveNameMatching(@"^(Save|Delete)\(");
+        VerifyHCanaryWriteSelection(hCanaryWrites.GetObjects(architecture).Select(method => method.Name));
+
         // Probes: a rule known to be violated must fail, so a pattern that
         // silently matches nothing cannot turn a contract into a no-op.
         Probe(architecture, "App depends on WPF",
@@ -68,6 +119,9 @@ internal static class ArchContractT
         Probe(architecture, "Application depends on an RPCS3 writer",
             Types().That().ResideInNamespaceMatching(@"^R3Config\.Application(\..+)?$")
                 .Should().NotDependOnAnyTypesThat().HaveFullNameMatching(writers));
+        Probe(architecture, "Application calls H-Canary authoring writes",
+            Types().That().ResideInNamespaceMatching(@"^R3Config\.Application(\..+)?$")
+                .Should().NotCallAny(hCanaryWrites));
 
         Rule(
             "Core isolation: Core types depend on no App type",
@@ -88,6 +142,10 @@ internal static class ArchContractT
             Types().That().ResideInNamespaceMatching(@"^R3Config\.(Vm|View|Ctrl)(\..+)?$")
                 .Should().NotDependOnAnyTypesThat().HaveFullNameMatching(
                     writers[..^2] + @"|System\.IO\.(FileStream|StreamWriter|BinaryWriter))$"));
+        Rule(
+            "ViewModel/View: no direct H-Canary authoring Save or Delete call",
+            Types().That().ResideInNamespaceMatching(@"^R3Config\.(Vm|View|Ctrl)(\..+)?$")
+                .Should().NotCallAny(hCanaryWrites));
         Rule(
             "Composition root: only Application use cases and AppComposition reach RPCS3 writers",
             Types().That().ResideInAssembly(AppAssembly).And()
@@ -116,7 +174,7 @@ internal static class ArchContractT
         }
 
         Console.WriteLine(
-            $"Architecture contracts (ArchUnitNET): 7 dependency rules and the cycle baseline passed over " +
+            $"Architecture contracts (ArchUnitNET): 9 dependency rules and the cycle baseline passed over " +
             $"{architecture.Types.Count()} types.");
     }
 
@@ -126,6 +184,21 @@ internal static class ArchContractT
         {
             throw new InvalidOperationException(
                 $"Architecture probe '{name}' found no violation; the rule pattern no longer matches anything.");
+        }
+    }
+
+    // The selection must name exactly one Save and one Delete, so the rule cannot
+    // pass on an empty selection and a new overload forces a review.
+    private static void VerifyHCanaryWriteSelection(IEnumerable<string> names)
+    {
+        var selected = names.OrderBy(name => name, StringComparer.Ordinal).ToList();
+        if (selected.Count != 2 ||
+            !selected[0].StartsWith("Delete(", StringComparison.Ordinal) ||
+            !selected[1].StartsWith("Save(", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "H-Canary authoring write selection changed: [" + string.Join(", ", selected) +
+                "]; review the architecture rule before updating it.");
         }
     }
 

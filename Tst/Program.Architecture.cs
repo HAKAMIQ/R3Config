@@ -28,7 +28,11 @@ internal static partial class Program
     {
         "../App/R3App.csproj",
         "../Core/R3Core.csproj",
-        "../Script/ArtImport/R3ArtImport.csproj"
+        "../Script/ArtImport/R3ArtImport.csproj",
+
+        // Test-only: the read-only PINE helper, run against a fake server. App
+        // and the solution must not know it (checked here and in PineHelperT).
+        "../Script/PineHelper/R3PineHelper.csproj"
     };
 
     private static readonly string[] ExpectedAppProjectReferences =
@@ -537,6 +541,12 @@ internal static partial class Program
                    StringComparison.Ordinal) &&
                portPublish.Contains(
                    "RelTest.ps1",
+                   StringComparison.Ordinal) &&
+               portPublish.Contains(
+                   "'-RequireInteractiveUi'",
+                   StringComparison.Ordinal) &&
+               releaseScript.Contains(
+                   "--interactive-ui-out-of-process-only",
                    StringComparison.Ordinal) &&
                portPublish.Contains(
                    "Signing skipped: unsigned package (AUTHENTICODE NOT PROVISIONED).",

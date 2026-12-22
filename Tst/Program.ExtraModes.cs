@@ -76,6 +76,12 @@ internal static partial class Program
             return true;
         }
 
+        if (args.Length == 2 && args[0].Equals("--pine-helper-exe", StringComparison.OrdinalIgnoreCase))
+        {
+            runner.RunCase("ShippedPineHelper", () => PineHelperT.RunShipped(args[1]));
+            return true;
+        }
+
         if (args.Length is 2 or 3 && args[0].Equals("--log-diag-real", StringComparison.OrdinalIgnoreCase))
         {
             runner.RunCase("LogDiagReal", () => LogDiagRealT.Run(args[1], args.Length == 3 ? args[2] : null));
@@ -272,6 +278,8 @@ internal static partial class Program
         {
             var tempRoot = context.CreateTempRoot("R3ConfigBackupCleanup");
             runner.RunCase(nameof(Bkp_Del), () => Bkp_Del(tempRoot));
+            runner.RunCase(nameof(MainCommandsT), () => MainCommandsT.Run(tempRoot));
+            runner.RunCase(nameof(ResourceStabilityT), () => ResourceStabilityT.Run(tempRoot));
             Console.WriteLine("Backup deletion and retention tests passed.");
             return true;
         }

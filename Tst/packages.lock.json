@@ -98,6 +98,12 @@
         "dependencies": {
           "YamlDotNet": "[18.1.2, )"
         }
+      },
+      "r3pinehelper": {
+        "type": "Project",
+        "dependencies": {
+          "R3Core": "[0.1.1, )"
+        }
       }
     }
   }

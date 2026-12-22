@@ -32,6 +32,8 @@ internal static class RuntimeA11yUiT
 
     public static void Verify(Window window, R3Config.Ctrl.RuntimeView view, RuntimeVm vm, string hash, List<string> copied)
     {
+        Announcements();
+        StatusTextsAreAnnounced();
         foreach (var language in new[] { UiText.EnLang, UiText.ArabLang })
         {
             UiText.SetLang(language);
@@ -131,6 +133,77 @@ internal static class RuntimeA11yUiT
         Console.WriteLine($"Runtime keyboard ({language}): Copy reached after {stops.Count} Tab stops: {string.Join(" | ", stops)}");
     }
 
+    // A status that changes on screen is announced once, with the new text; the
+    // text a screen opens with, an empty text and a hidden text are not.
+    private static void Announcements()
+    {
+        var said = new List<string>();
+        void Heard(System.Windows.Controls.TextBlock text) => said.Add(text.Text);
+        var status = new TextBlock { DataContext = new Label("opening") };
+        status.SetBinding(TextBlock.TextProperty, nameof(Label.Text));
+        R3Config.Ctrl.Announce.Bind(status, nameof(Label.Text));
+        var window = new Window
+        {
+            Content = status, Width = 200, Height = 80, Left = -10000, Top = -10000,
+            WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false
+        };
+        R3Config.Ctrl.Announce.Announced += Heard;
+        try
+        {
+            window.Show();
+            Settle(window);
+            Assert(said.Count == 0 && System.Windows.Automation.AutomationProperties.GetLiveSetting(status) == System.Windows.Automation.AutomationLiveSetting.Polite,
+                "The text a screen opens with is not announced, and the element is a polite live region.");
+            status.DataContext = new Label("first");
+            status.DataContext = new Label("second");
+            Settle(window);
+            Assert(said.SequenceEqual(["second"]), $"Changes in one go are one announcement of the last text, not [{string.Join(", ", said)}].");
+            status.DataContext = new Label("");
+            Settle(window);
+            status.Visibility = Visibility.Collapsed;
+            status.DataContext = new Label("hidden");
+            Settle(window);
+            Assert(said.Count == 1, "An empty or hidden text is not announced.");
+            status.Visibility = Visibility.Visible;
+            status.DataContext = new Label("third");
+            Settle(window);
+            Assert(said.SequenceEqual(["second", "third"]), "The next visible change is announced again.");
+        }
+        finally
+        {
+            R3Config.Ctrl.Announce.Announced -= Heard;
+            window.Close();
+        }
+    }
+
+    private sealed record Label(string Text);
+
+    // The status texts of every screen are announced, each with its own binding.
+    private static void StatusTextsAreAnnounced()
+    {
+        (string File, string[] Bindings)[] expected =
+        [
+            ("Main.xaml", ["BusyText"]),
+            ("Ctrl/Stat.xaml", ["R3Status", "Status"]),
+            ("Ctrl/Setup.xaml", ["SetupStatus"]),
+            ("Ctrl/Rtm.xaml", ["Runtime.LogDiag.StateText", "Runtime.LogDiag.StateText", "Runtime.LogDiag.StateText"]),
+            ("Ctrl/HHsh.xaml", ["HCanary.LogStat"]),
+            ("View/ARecSync.xaml", ["Sync.RunStatus"]),
+            ("View/CImp.xaml", ["VldMsg", "ResMsg"]),
+            ("View/NclImportDlg.xaml", ["EvidenceStatus", "InspectionStatus", "PreviewStatus"])
+        ];
+        var app = System.IO.Path.Combine(GameLaunchT.FindRepo(), "App");
+        System.Xml.Linq.XName announced = System.Xml.Linq.XName.Get("Announce.Text", "clr-namespace:R3Config.Ctrl");
+        foreach (var (file, bindings) in expected)
+        {
+            var marked = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(app, file)).Descendants()
+                .Where(element => element.Attribute(announced) is not null).ToArray();
+            Assert(marked.All(element => element.Attribute("Text")?.Value == element.Attribute(announced)!.Value) &&
+                   marked.Select(element => element.Attribute(announced)!.Value).SequenceEqual(bindings.Select(binding => $"{{Binding {binding}}}")),
+                $"{file} announces exactly: {string.Join(", ", bindings)}.");
+        }
+    }
+
     // The UI Automation tree as UIA serves it: window peer, then GetChildren.
     private static List<AutomationPeer> Tree(Window window)
     {
@@ -171,7 +244,7 @@ internal static class RuntimeA11yUiT
 
     private static void Activate(Window window)
     {
-        WindowCapture.Foreground(new WindowInteropHelper(window).Handle);
+        _ = WindowCapture.TryForegroundOwn(new WindowInteropHelper(window).Handle);
         window.Activate();
         Settle(window);
     }

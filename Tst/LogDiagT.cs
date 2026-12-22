@@ -20,6 +20,7 @@ internal static class LogDiagT
         Directory.CreateDirectory(root);
 
         AssertParser();
+        AssertEventLimit();
         AssertPendingAndMultiBoot();
         AssertSignatures();
         AssertBlackScreenIndicator();
@@ -28,6 +29,7 @@ internal static class LogDiagT
         AssertUseCase(root);
         AssertShippedKnowledgeBase();
         AssertNoDevelopmentDependency();
+        LogDiagEvidenceT.Run();
         LogCrashNoticeT.Run(root);
         LogDiagSessionOwnerT.Run();
 
@@ -143,6 +145,33 @@ internal static class LogDiagT
 
         Assert(Parse([]).Events.Count == 0 && Parse(["garbage", "", "\u00B7! not a log line"]).Events.Count == 0,
             "Empty or foreign text parses to an empty session, never an exception.");
+    }
+
+    // 600 different harmless call failures, then the crash: the crash is kept,
+    // and the report says that events are missing.
+    private static void AssertEventLimit()
+    {
+        static string Word(int value) => string.Concat("ghijklmnop"[value / 100], "ghijklmnop"[value / 10 % 10], "ghijklmnop"[value % 10]);
+        List<string> Log(int calls)
+        {
+            var lines = Header();
+            lines.AddRange(Boot());
+            lines.AddRange(Enumerable.Range(0, calls).Select(index =>
+                Line('E', "0:00:30.000000", "sys_fs", $"'sys_{Word(index)}' failed with 0x8001002c : CELL_ENOENT")));
+            lines.Add(Line('F', "0:00:40.000000", "SIG", "Thread terminated due to fatal error: Failed to compile fragment shader"));
+            return lines;
+        }
+
+        var full = Parse(Log(600));
+        Assert(full.EventsLimited && full.Events.Count == Rpcs3LogParser.MaxEvents + 1 && full.Events[^1].Level == 'F',
+            $"The crash after {Rpcs3LogParser.MaxEvents} other events is kept ({full.Events.Count} events, limited {full.EventsLimited}).");
+        var small = Parse(Log(100));
+        Assert(!small.EventsLimited && small.Events.Count(item => item.IsMinor) == 100, "Below the limit nothing is missing.");
+        var quiet = full with { Events = [] };
+        Assert(!DiagnosticEngine.Evaluate(quiet, Env(), DiagnosticKnowledgeBase.Empty).Notes.Contains("NoProblemEvents"),
+            "With missing events the report does not claim that there are no problems.");
+        Assert(DiagnosticEngine.Evaluate(quiet with { EventsLimited = false }, Env(), DiagnosticKnowledgeBase.Empty).Notes.Contains("NoProblemEvents"),
+            "With every event kept it does.");
     }
 
     private static void AssertPendingAndMultiBoot()

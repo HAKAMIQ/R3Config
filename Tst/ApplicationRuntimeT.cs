@@ -1361,7 +1361,9 @@ internal static class ApplicationRuntimeT
         public int Start(
             string executablePath,
             string workingDirectory,
-            string bootTarget)
+            string bootTarget,
+            bool noGui,
+            string? configPath = null)
         {
             StartCalls++;
             return 4242;

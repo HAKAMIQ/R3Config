@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -103,7 +102,9 @@ public static partial class OutOfProcessUiT
             Invoke(analyze);
 
             var list = Find(main, "Game.List", 20);
-            var item = WaitGameItem(list, game.Serial, 20);
+            // The library lists the game before the analysis ends. Until then the
+            // list is locked, and it is built again afterwards.
+            var item = WaitFor(() => TryGameItem(list, game.Serial), 20, game.Serial + " unlocked");
             Select(item);
             if (!TextOf(list).Contains(game.Serial, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"Detected game serial was not exposed by UIA. ListText={TextOf(list)}");
@@ -126,7 +127,8 @@ public static partial class OutOfProcessUiT
             }
             // The combined Setup/Prepare tab no longer exists: each domain is
             // applied through its own section action with a real confirmation.
-            var settingsResult = ApplySection(process, "Settings.Tab", "Settings.ApplyButton");
+            var settingsResult = ApplySection(process, language, "Settings.Tab", "Settings.ApplyButton",
+                () => R3Yaml.ReadVal(customPath, "Video", "Write Color Buffers") == "true");
             main = AutomationElement.FromHandle(process.MainWindowHandle);
 
             var officialTab = Find(main, "Patches.Tab", 10);
@@ -146,7 +148,8 @@ public static partial class OutOfProcessUiT
             }
 
             Toggle(canaryBox);
-            var canaryResult = ApplySection(process, "Canary.Tab", "Patches.CanaryApplyButton");
+            var canaryResult = ApplySection(process, language, "Canary.Tab", "Patches.CanaryApplyButton",
+                () => File.Exists(env.Install.PatCfg));
             main = AutomationElement.FromHandle(process.MainWindowHandle);
 
 
@@ -207,8 +210,11 @@ public static partial class OutOfProcessUiT
     }
 
     // Opens a domain tab, invokes its section Apply action, accepts the real
-    // confirmation and returns the text of the resulting information dialog.
-    private static string ApplySection(Process process, string tabId, string buttonId)
+    // confirmation and returns the text of the result. The fixture game can be
+    // started, so the result comes with the question to start it
+    // (MainVm.ReportApplied). The change is on disk before the question is
+    // answered, and a "no" starts nothing.
+    private static string ApplySection(Process process, string language, string tabId, string buttonId, Func<bool> isWritten)
     {
         var main = AutomationElement.FromHandle(process.MainWindowHandle);
         Select(Find(main, tabId, 10));
@@ -218,14 +224,42 @@ public static partial class OutOfProcessUiT
             throw new InvalidOperationException($"{buttonId} is not actionable after the UI selections.");
         Invoke(button);
         var confirm = WaitElement(process.Id, "Dialog.Confirm", 15);
+        var confirmWindow = confirm.Current.NativeWindowHandle;
         if (TextOf(confirm).Length < 20)
             throw new InvalidOperationException($"{buttonId} confirmation did not expose its summary. DialogText={TextOf(confirm)}");
         Invoke(Find(confirm, "Dialog.ConfirmYes", 5));
-        var info = WaitElement(process.Id, "Dialog.Info", 20);
-        var text = TextOf(info);
-        Invoke(Find(info, "Dialog.InfoOk", 5));
+        var result = WaitElement(process.Id, "Dialog.Confirm", 20, confirmWindow);
+        var text = TextOf(result);
+        if (!text.Contains(PlayQuestion(language), StringComparison.Ordinal))
+            throw new InvalidOperationException($"{buttonId} did not ask whether to start the game. DialogText={text}");
+        if (!isWritten())
+            throw new InvalidOperationException($"{buttonId} reported its result before the change was on disk. DialogText={text}");
+        Invoke(Find(result, "Dialog.ConfirmNo", 5));
+        // The fixture rpcs3.exe cannot run: a start would leave a failure dialog
+        // over the main window, which then never becomes ready again.
+        WaitFor(() => AutomationElement.FromHandle(process.MainWindowHandle) is { Current.IsEnabled: true } ready && !HasDialog(process.Id) ? ready : null, 10, "main window after the play question");
+        if (!Find(main, "App.PlayButton", 5).Current.IsEnabled)
+            throw new InvalidOperationException("Play is not offered after the question was answered with no.");
         return text;
     }
+
+    private static string PlayQuestion(string language)
+    {
+        var previous = UiText.CurLang;
+        try
+        {
+            UiText.SetLang(language);
+            return UiText.Fmt("Play.Ask", string.Empty).Trim();
+        }
+        finally
+        {
+            UiText.SetLang(previous);
+        }
+    }
+
+    private static bool HasDialog(int processId) => AutomationElement.RootElement
+        .FindAll(TreeScope.Subtree, new AndCondition(new PropertyCondition(AutomationElement.ProcessIdProperty, processId), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window)))
+        .Cast<AutomationElement>().Any(e => e.Current.AutomationId.StartsWith("Dialog.", StringComparison.Ordinal));
 
     // Real rendered patch surfaces for the shipped God of War: Ascension
     // fixture. Its exact Artemis "Unlock FPS" has an applicable Canary
@@ -253,7 +287,7 @@ public static partial class OutOfProcessUiT
         }
 
         var window = process.MainWindowHandle;
-        WindowCapture.Foreground(window);
+        WindowCapture.Foreground(window, process.Id);
         var main = AutomationElement.FromHandle(window);
         Select(Find(main, "Artemis.Tab", 10));
         main = AutomationElement.FromHandle(window);
@@ -395,13 +429,13 @@ public static partial class OutOfProcessUiT
     private static void VerifyKeyboardFocus(Process process)
     {
         var window = process.MainWindowHandle;
-        WindowCapture.Foreground(window);
+        WindowCapture.Foreground(window, process.Id);
         Thread.Sleep(300);
         var windowBounds = AutomationElement.FromHandle(window).Current.BoundingRectangle;
         var visited = new List<AutomationElement>();
         for (var press = 0; press < 60; press++)
         {
-            WindowCapture.PressTab(shift: false);
+            WindowCapture.PressTab(window, process.Id, shift: false);
             Thread.Sleep(120);
             var focused = AutomationElement.FocusedElement;
             var current = focused.Current;
@@ -431,7 +465,7 @@ public static partial class OutOfProcessUiT
 
         var last = visited[^1];
         var previous = visited[^2];
-        WindowCapture.PressTab(shift: true);
+        WindowCapture.PressTab(window, process.Id, shift: true);
         Thread.Sleep(150);
         if (!Automation.Compare(AutomationElement.FocusedElement, previous))
             throw new InvalidOperationException(
@@ -461,7 +495,7 @@ public static partial class OutOfProcessUiT
         }
 
         var window = process.MainWindowHandle;
-        WindowCapture.Foreground(window);
+        WindowCapture.Foreground(window, process.Id);
         var main = AutomationElement.FromHandle(window);
         Select(Find(main, "Artemis.Tab", 10));
         main = AutomationElement.FromHandle(window);
@@ -484,7 +518,7 @@ public static partial class OutOfProcessUiT
                     .Cast<AutomationElement>()
                     .Select(item => item.Current.ControlType.ProgrammaticName + ":" + item.Current.Name)));
         var dialogHandle = new IntPtr(dialog.Current.NativeWindowHandle);
-        WindowCapture.Foreground(dialogHandle);
+        WindowCapture.Foreground(dialogHandle, process.Id);
         Thread.Sleep(1500);
 
         var shots = Environment.GetEnvironmentVariable("R3_UI_SHOTS");
@@ -500,7 +534,7 @@ public static partial class OutOfProcessUiT
         {
             for (var press = 0; press < 30; press++)
             {
-                WindowCapture.PressTab(shift: false);
+                WindowCapture.PressTab(dialogHandle, process.Id, shift: false);
                 Thread.Sleep(120);
                 var focused = AutomationElement.FocusedElement;
                 var current = focused.Current;
@@ -523,7 +557,7 @@ public static partial class OutOfProcessUiT
             }
 
             var previous = visited[^2];
-            WindowCapture.PressTab(shift: true);
+            WindowCapture.PressTab(dialogHandle, process.Id, shift: true);
             Thread.Sleep(150);
             if (!Automation.Compare(AutomationElement.FocusedElement, previous))
                 throw new InvalidOperationException(
@@ -546,10 +580,17 @@ public static partial class OutOfProcessUiT
         return Directory.Exists(root) ? Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).ToArray() : [];
     }
 
+    // The program built together with this test, never an older build of another
+    // configuration: a stale program would pass or fail for the wrong reason.
     private static string LocateApp()
     {
-        var candidates = new[] { Path.Combine(Directory.GetCurrentDirectory(), "App", "bin", "Release", "net8.0-windows", "R3Config.exe"), Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "App", "bin", "Release", "net8.0-windows", "R3Config.exe") };
-        return candidates.Select(Path.GetFullPath).FirstOrDefault(File.Exists) ?? throw new FileNotFoundException("Release R3Config.exe was not found; build App first.");
+        var output = new DirectoryInfo(AppContext.BaseDirectory);
+        var app = Path.GetFullPath(Path.Combine(output.FullName, "..", "..", "..", "..", "App", "bin", output.Parent!.Name, output.Name));
+        var exe = Path.Combine(app, "R3Config.exe");
+        if (!File.Exists(exe)) throw new FileNotFoundException($"R3Config.exe was not found; build Tst/R3Test.csproj first. Path={exe}");
+        if (!File.ReadAllBytes(Path.Combine(app, "R3Config.dll")).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(output.FullName, "R3Config.dll"))))
+            throw new InvalidOperationException($"TEST_FIXTURE: the program is not the one built with this test; build Tst/R3Test.csproj again. Path={exe}");
+        return exe;
     }
 
     private static Rpcs3PatchEntry LoadGodOfWarCanary()
@@ -574,8 +615,9 @@ public static partial class OutOfProcessUiT
         throw new TimeoutException("R3Config main window was not ready.");
     }
 
-    private static AutomationElement WaitDialog(int processId, int seconds) => WaitElement(processId, null, seconds);
-    private static AutomationElement WaitElement(int processId, string? id, int seconds)
+    // Only a window of the launched process counts, whatever others are called.
+    // A dialog that was already answered can be excluded by its window handle.
+    private static AutomationElement WaitElement(int processId, string id, int seconds, int answeredWindow = 0)
     {
         var until = DateTime.UtcNow.AddSeconds(seconds);
         while (DateTime.UtcNow < until)
@@ -584,25 +626,33 @@ public static partial class OutOfProcessUiT
             var cond = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window);
             foreach (AutomationElement e in root.FindAll(TreeScope.Subtree, cond))
             {
-                if (id is null)
-                {
-                    if (e.Current.NativeWindowHandle == Process.GetProcessById(processId).MainWindowHandle.ToInt32()) continue;
-                    if (e.Current.Name.Contains("Open", StringComparison.OrdinalIgnoreCase) || e.Current.Name.Contains("RPCS3", StringComparison.OrdinalIgnoreCase)) return e;
-                    continue;
-                }
-                if (e.Current.ProcessId == processId && e.Current.AutomationId == id) return e;
+                if (e.Current.ProcessId == processId && e.Current.AutomationId == id && e.Current.NativeWindowHandle != answeredWindow) return e;
             }
             Thread.Sleep(100);
         }
-        var snapshot = string.Join(";", AutomationElement.RootElement.FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window)).Cast<AutomationElement>().Select(e => $"{e.Current.Name}[pid={e.Current.ProcessId},aid={e.Current.AutomationId}]"));
-        throw new TimeoutException($"UIA dialog/window '{id ?? "file picker"}' was not found. TopLevel={snapshot}");
+        // Owned dialogs sit below their owner, so the whole subtree is listed.
+        var snapshot = string.Join("; ", AutomationElement.RootElement
+            .FindAll(TreeScope.Subtree, new AndCondition(new PropertyCondition(AutomationElement.ProcessIdProperty, processId), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window)))
+            .Cast<AutomationElement>().Select(e => $"{e.Current.Name}[aid={e.Current.AutomationId}{(e.Current.AutomationId.StartsWith("Dialog.", StringComparison.Ordinal) ? ",text=" + TextOf(e) : "")}]"));
+        throw new TimeoutException($"UIA dialog/window '{id}' was not found. ProcessWindows={snapshot}");
     }
 
     private static AutomationElement Find(AutomationElement root, string id, int seconds) => WaitFor(() => root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, id)), seconds, id);
     private static AutomationElement? FindText(AutomationElement root, string text, int seconds) => WaitForOptional(() => root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, text)), seconds);
-    private static AutomationElement FindByNameOrId(AutomationElement root, params string[] names) => names.Select(n => root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, n)) ?? root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, n))).FirstOrDefault(e => e is not null) ?? throw new InvalidOperationException("Language toggle was not found.");
     private static AutomationElement WaitDescendant(AutomationElement root, ControlType type, int seconds) => WaitFor(() => root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, type)), seconds, type.ProgrammaticName);
     private static AutomationElement WaitGameItem(AutomationElement root, string serial, int seconds) => WaitFor(() => root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)).Cast<AutomationElement>().FirstOrDefault(e => TextOf(e).Contains(serial, StringComparison.OrdinalIgnoreCase)), seconds, serial);
+    private static AutomationElement? TryGameItem(AutomationElement list, string serial)
+    {
+        try
+        {
+            return WaitGameItem(list, serial, 1) is { Current.IsEnabled: true } item ? item : null;
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or TimeoutException)
+        {
+            return null;
+        }
+    }
+
     private static AutomationElement WaitFor(Func<AutomationElement?> f, int seconds, string label) { var until = DateTime.UtcNow.AddSeconds(seconds); while (DateTime.UtcNow < until) { var e = f(); if (e is not null) return e; Thread.Sleep(100); } throw new TimeoutException($"UIA element '{label}' was not found."); }
     private static AutomationElement? WaitForOptional(Func<AutomationElement?> f, int seconds) { var until = DateTime.UtcNow.AddSeconds(seconds); while (DateTime.UtcNow < until) { var e = f(); if (e is not null) return e; Thread.Sleep(100); } return null; }
     private static void Invoke(AutomationElement e) => ((InvokePattern)e.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
@@ -624,22 +674,6 @@ public static partial class OutOfProcessUiT
         }
     }
     private static int CountOccurrences(string text, string value) { var count = 0; var at = 0; while ((at = text.IndexOf(value, at, StringComparison.Ordinal)) >= 0) { count++; at += value.Length; } return count; }
-
-    private static void SetFilePicker(AutomationElement picker, string path)
-    {
-        var edits = picker.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)).Cast<AutomationElement>().ToArray();
-        if (edits.Length == 0) throw new InvalidOperationException("File picker filename edit was not exposed by UIA.");
-        var edit = edits.FirstOrDefault(item => item.Current.Name.Contains("File name", StringComparison.OrdinalIgnoreCase) || item.Current.Name.Contains("اسم الملف", StringComparison.OrdinalIgnoreCase)) ?? edits.First();
-        ((ValuePattern)edit.GetCurrentPattern(ValuePattern.Pattern)).SetValue(path);
-        Thread.Sleep(100);
-        if (picker.Current.NativeWindowHandle != 0)
-            picker = AutomationElement.FromHandle(picker.Current.NativeWindowHandle);
-        var buttons = picker.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)).Cast<AutomationElement>().ToArray();
-        var open = buttons.FirstOrDefault(b => b.Current.Name.Equals("Open", StringComparison.OrdinalIgnoreCase) || b.Current.Name.Equals("Select", StringComparison.OrdinalIgnoreCase)) ?? buttons.LastOrDefault();
-        if (open is null) throw new InvalidOperationException("File picker Open button was not exposed by UIA.");
-        try { Invoke(open); }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException) { /* common-dialog provider may close itself after accepting the filename */ }
-    }
 
     // The launched app resolves its settings through the Windows known-folder
     // API, which ignores the APPDATA/LOCALAPPDATA environment variables. The

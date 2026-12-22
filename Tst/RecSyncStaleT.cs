@@ -71,6 +71,21 @@ internal static class RecSyncStaleT
         Assert(WikiStatus(null, "not-a-date", RecSyncSourceStatus.NeverChecked) == never,
             lang + ": an unparsable embedded version never invents a Stale state.");
 
+        // The table shows the newest rows; the title counts what it leaves out.
+        var log = new RecSyncVm { Now = () => Now };
+        RecSyncStoreData History(int count) => RecSyncStoreData.Empty("HASH", "2026-11-01") with
+        {
+            History = [.. Enumerable.Range(0, count).Select(index => new RecSyncChange(
+                $"id-{index}", RecSyncSource.ConfigApi, RecSyncChangeKind.Updated, $"BLUS{index:D5}", "Game", "Core", "PPU Decoder", "a", "b",
+                RecSyncDisposition.Applied, RecSyncReason.None, null, "https://api.rpcs3.net/config", Now))]
+        };
+        log.Load(History(RecSyncVm.MaxRows), RecSyncStoreHealth.Loaded, 1, 1, null);
+        Assert(log.Changes.Count == RecSyncVm.MaxRows && log.ChangesTitle == UiText.GetText("Sync.Changes"), lang + ": a table with every row has the plain title.");
+        log.Load(History(RecSyncVm.MaxRows + 5), RecSyncStoreHealth.Loaded, 1, 1, null);
+        Assert(log.Changes.Count == RecSyncVm.MaxRows && log.Changes[0].Serial == $"BLUS{RecSyncVm.MaxRows + 4:D5}" &&
+               log.ChangesTitle.Contains("400", StringComparison.Ordinal) && log.ChangesTitle.Contains("405", StringComparison.Ordinal),
+            lang + ": a cut table keeps the newest rows and its title says how many there are: " + log.ChangesTitle);
+
         var vm = Load(old, "2026-11-01");
         foreach (var row in vm.Sources)
         {

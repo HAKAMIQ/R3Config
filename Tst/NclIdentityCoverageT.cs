@@ -405,7 +405,7 @@ internal static class NclIdentityCoverageT
         if (!task.IsCompleted)
         {
             var frame = new DispatcherFrame();
-            _ = task.ContinueWith(_ => dispatcher.BeginInvoke(new Action(() => frame.Continue = false)), TaskScheduler.Default);
+            _ = task.ContinueWith(_ => dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => frame.Continue = false)), TaskScheduler.Default);
             Dispatcher.PushFrame(frame);
         }
         task.GetAwaiter().GetResult();

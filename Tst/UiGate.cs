@@ -36,7 +36,12 @@ internal static class UiGate
         Visual();
     }
 
-    public static void RunBusyOverlay()
+    public static void RunBusyOverlay() => OnApp(VerifyBusyOverlay);
+
+    public static void RunRuntimeView() => OnApp(RuntimeViewUiT.Render);
+
+
+    private static void OnApp(Action verify)
     {
         Exception? error = null;
         var work = new Thread(() =>
@@ -50,7 +55,9 @@ internal static class UiGate
                 var app = new App();
                 app.InitializeComponent();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-                VerifyBusyOverlay();
+                IsolateQueuedStartup(app);
+                ToolTipPolicy.Register();
+                verify();
             }
             catch (Exception exception)
             {
@@ -68,13 +75,13 @@ internal static class UiGate
         if (!work.Join(TimeSpan.FromSeconds(45)))
         {
             throw new TimeoutException(
-                "Busy overlay runtime regression did not finish within forty-five seconds.");
+                "The window check did not finish within forty-five seconds.");
         }
 
         if (error is not null)
         {
             throw new InvalidOperationException(
-                "Busy overlay runtime regression failed.",
+                "The window check failed.",
                 error);
         }
     }
@@ -1571,10 +1578,11 @@ internal static class UiGate
                          "InitialShowDelayMs = 600",
                          "BetweenShowDelayMs = 150",
                          "ShowDurationMs = 6000",
-                         "ToolTipService.SetInitialShowDelay",
-                         "ToolTipService.SetBetweenShowDelay",
-                         "ToolTipService.SetShowDuration",
-                         "ToolTipService.SetShowOnDisabled"
+                         "ToolTipService.InitialShowDelayProperty, InitialShowDelayMs",
+                         "ToolTipService.BetweenShowDelayProperty, BetweenShowDelayMs",
+                         "ToolTipService.ShowDurationProperty, ShowDurationMs",
+                         "ToolTipService.ShowOnDisabledProperty, true",
+                         "OverrideMetadata(typeof(FrameworkElement)"
                      })
             {
                 if (!tooltipPolicy.Contains(
@@ -1988,6 +1996,9 @@ internal static class UiGate
 
     private static void Visual()
     {
+        // A second application in one process ends in a message box nobody answers.
+        Check(Application.Current is null,
+            "A test before UiGate left its own WPF application behind; run its window part inside UiGate.");
         Exception? err = null;
 
         var work = new Thread(() =>
@@ -2336,6 +2347,8 @@ internal static class UiGate
         app.ShutdownMode =
             ShutdownMode.OnExplicitShutdown;
         IsolateQueuedStartup(app);
+        // Startup is isolated above, so the policy it registers is registered here.
+        ToolTipPolicy.Register();
         var dispatcherErrors = new List<Exception>();
         DispatcherUnhandledExceptionEventHandler dispatcherFailure =
             (_, eventArgs) =>
@@ -2370,6 +2383,8 @@ internal static class UiGate
                 dispatcherErrors);
             VerifyPatchModeVisibility();
             GameSettingsUiT.RenderSettingsView();
+            VerifyBusyOverlay();
+            R3Config.Tests.NclSourceDiscoveryT.Regression();
             RuntimeViewUiT.Render();
             LogDiagViewUiT.Render();
             R3Config.Tests.LogCrashNoticeUiT.Render();
@@ -2435,6 +2450,7 @@ internal static class UiGate
                     R3Config.Tests.NoteRevealUiT.VerifyRuntime(lang, isDark, shotDir);
                     R3Config.Tests.NoteBidiUiT.VerifyRuntime(lang, isDark, shotDir);
                     R3Config.Tests.TechnicalTextT.VerifyRuntime(lang, isDark, shotDir);
+                    R3Config.Tests.CheatDiscoveryUiT.VerifyRuntime(lang, isDark, shotDir);
                     DangerProbe();
 
                     var wins = Make();
@@ -2826,7 +2842,7 @@ internal static class UiGate
             // Keyboard focus (the same trigger path as hover) shows the Zoom
             // cue over a row with an image; the disabled row never shows it.
             window.ShowActivated = true;
-            R3Config.Tests.WindowCapture.Foreground(new System.Windows.Interop.WindowInteropHelper(window).Handle);
+            _ = R3Config.Tests.WindowCapture.TryForegroundOwn(new System.Windows.Interop.WindowInteropHelper(window).Handle);
             window.Activate();
             DrainDispatcher(window.Dispatcher);
             var iconCue = Walk<Grid>(iconButton).Single(grid => grid.Name == "GameImageZoomCue");
@@ -3046,6 +3062,7 @@ internal static class UiGate
         HeaderText(root);
         AccessibleNames(root);
         RawLocalization(root);
+        ToolTipTiming(window, root);
 
         if (window is NclImportDlg nclWindow)
         {
@@ -3056,6 +3073,26 @@ internal static class UiGate
         {
             Dpi(window, size, dpi);
         }
+    }
+
+    // The timing WPF really uses for every element that has a tooltip; the text of
+    // the policy file alone once passed while no element of a window carried it.
+    private static void ToolTipTiming(Window window, FrameworkElement root)
+    {
+        var owners = Walk<FrameworkElement>(root)
+            .Where(element => ToolTipService.GetToolTip(element) is not null)
+            .ToArray();
+        var wrong = owners
+            .Where(element =>
+                ToolTipService.GetInitialShowDelay(element) != ToolTipPolicy.InitialShowDelayMs ||
+                ToolTipService.GetBetweenShowDelay(element) != ToolTipPolicy.BetweenShowDelayMs ||
+                ToolTipService.GetShowDuration(element) != ToolTipPolicy.ShowDurationMs ||
+                !ToolTipService.GetShowOnDisabled(element))
+            .Select(element => $"{element.GetType().Name} '{AutomationProperties.GetAutomationId(element)}'")
+            .Distinct()
+            .ToArray();
+        Check(wrong.Length == 0,
+            $"{window.GetType().Name}: {wrong.Length} kind(s) of {owners.Length} tooltip owner(s) do not use the centralized ToolTip timing policy: {string.Join(", ", wrong.Take(8))}.");
     }
 
     private static void InitializeNclWindow(NclImportDlg window)
