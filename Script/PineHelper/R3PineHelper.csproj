@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Read-only PINE and GDB evidence helper of the cheat discovery window. Separate
+       process, loopback only, read-only command allowlist. Not part of R3Cfg.slnx and not
+       referenced by App or Core; PortPub.ps1 publishes it beside R3Config.exe (owner decision
+       of 2026-12-19), and R3Test tests it against a fake local server. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>R3PineHelper</AssemblyName>
+    <RootNamespace>R3Config.PineHelper</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Core\R3Core.csproj" />
+  </ItemGroup>
+
+</Project>
