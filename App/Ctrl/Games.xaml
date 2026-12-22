@@ -426,7 +426,6 @@
                                     BorderBrush="{DynamicResource Stroke.Subtle}"
                                     ToolTip="{lang:TextExt Key=Games.ImagePreviewClose}"
                                     AutomationProperties.Name="{lang:TextExt Key=Games.ImagePreviewClose}"
-                                    Loaded="ToolTipOwner_Loaded"
                                     Click="GameImagePreviewClose_Click">
                                 <Button.Style>
                                     <Style TargetType="Button"

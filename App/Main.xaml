@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:R3Config.Ctrl"
         xmlns:lang="clr-namespace:R3Config.Lang"
+        xmlns:ctrl="clr-namespace:R3Config.Ctrl"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         x:Class="R3Config.MainWin"
         Title="{lang:TextExt Key=App.Title}"
@@ -121,6 +122,35 @@
                     <Border Grid.Column="1"
                             Background="Transparent"
                             IsHitTestVisible="False" />
+
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                Panel.ZIndex="20">
+                        <Button x:Name="PlayButton"
+                                Height="30"
+                                Padding="{StaticResource Button.Padding.Compact}"
+                                Margin="0,5,8,5"
+                                Style="{StaticResource FluentButton.Toolbar}"
+                                Content="{lang:TextExt Key=Play.Action}"
+                                Command="{Binding PlayCmd}"
+                                ToolTip="{lang:TextExt Key=Play.Tip}"
+                                ToolTipService.Placement="Bottom"
+                                AutomationProperties.AutomationId="App.PlayButton"
+                                VerticalAlignment="Center"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True" />
+                        <Button x:Name="DiscoveryButton"
+                                Height="30"
+                                Padding="{StaticResource Button.Padding.Compact}"
+                                Margin="0,5,8,5"
+                                Style="{StaticResource FluentButton.Toolbar}"
+                                Content="{lang:TextExt Key=Discovery.Title}"
+                                ToolTip="{lang:TextExt Key=Discovery.OpenTip}"
+                                ToolTipService.Placement="Bottom"
+                                AutomationProperties.AutomationId="App.DiscoveryButton"
+                                VerticalAlignment="Center"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True" />
+                    </StackPanel>
 
                     <Button Grid.Column="2"
                             Height="30"
@@ -625,6 +655,7 @@
 
                     <TextBlock x:Name="BusyMessage"
                                Text="{Binding BusyText}"
+                               ctrl:Announce.Text="{Binding BusyText}"
                                Style="{StaticResource Type.BodyStrong}"
                                FlowDirection="{DynamicResource App.TextFlowDirection}"
                                TextAlignment="{DynamicResource App.TextAlignment}"

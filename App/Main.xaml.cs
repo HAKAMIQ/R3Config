@@ -19,6 +19,10 @@ public partial class MainWin : Window
         InitializeComponent();
 
         DataContext = _vm;
+        var discovery = new RelayCmd(() =>
+            new CheatDiscoveryDlg(this, new CheatDiscoveryVm(DiscoveryLive.Create(), _vm.CreateDiscoveryLaunchHost())).ShowDialog());
+        InputBindings.Add(new KeyBinding(discovery, Key.F8, ModifierKeys.Control | ModifierKeys.Shift));
+        DiscoveryButton.Command = discovery;
 
         ThemeToggle.IsChecked = IsDarkTheme();
 

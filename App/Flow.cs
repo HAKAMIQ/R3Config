@@ -115,7 +115,7 @@ public sealed class AppFlow
             game,
             rec,
             hw,
-            Rpcs3RuntimeBuild.From(build),
+            Rpcs3SettingSupport.ForInstall(build, install.ExePath),
             databaseConfig,
             databaseLoaded);
     }
@@ -622,6 +622,27 @@ public sealed class AppFlow
             game);
     }
 
+    // The game alone, without the RPCS3 window where this RPCS3 allows it.
+    public GameLaunchResult LaunchGameDirect(
+        Rpcs3InstallDescriptor install,
+        Rpcs3GameDescriptor game)
+    {
+        return _cases.GameLaunch.Launch(
+            install,
+            game,
+            direct: true);
+    }
+
+    // A slower boot on which the writer of a value can be checked.
+    public GameLaunchResult LaunchGameForWatch(
+        Rpcs3InstallDescriptor install,
+        Rpcs3GameDescriptor game)
+    {
+        return _cases.GameLaunch.LaunchForWatch(
+            install,
+            game);
+    }
+
     public Task<GameFingerprintCaptureResult> CaptureFingerprintAsync(
         Rpcs3InstallDescriptor install,
         Rpcs3GameDescriptor game,
@@ -685,7 +706,7 @@ public sealed class AppFlow
             patchCatalog,
             hardware,
             requirementRules,
-            Rpcs3RuntimeBuild.From(buildIdentity));
+            Rpcs3SettingSupport.ForInstall(buildIdentity, install.ExePath));
     }
 
     public GameSetupPreview PreviewGameSetup(

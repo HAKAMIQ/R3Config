@@ -385,6 +385,7 @@
                     </Border>
 
                     <TextBlock Text="{Binding Runtime.LogDiag.StateText}"
+                               ctrl:Announce.Text="{Binding Runtime.LogDiag.StateText}"
                                AutomationProperties.AutomationId="Runtime.Overview.State"
                                Style="{StaticResource RecLocalizedBodyText}"
                                Margin="0,4,0,8"
@@ -543,6 +544,7 @@
                             HorizontalAlignment="Stretch">
 
                     <TextBlock Text="{Binding Runtime.LogDiag.StateText}"
+                               ctrl:Announce.Text="{Binding Runtime.LogDiag.StateText}"
                                Style="{StaticResource RecLocalizedBodyText}"
                                Margin="0,4,0,8"
                                Visibility="{Binding Runtime.LogDiag.HasStateText,
@@ -684,6 +686,7 @@
                             HorizontalAlignment="Stretch">
 
                     <TextBlock Text="{Binding Runtime.LogDiag.StateText}"
+                               ctrl:Announce.Text="{Binding Runtime.LogDiag.StateText}"
                                Style="{StaticResource RecLocalizedBodyText}"
                                Margin="0,4,0,8"
                                Visibility="{Binding Runtime.LogDiag.HasStateText,

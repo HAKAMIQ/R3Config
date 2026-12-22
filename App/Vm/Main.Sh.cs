@@ -333,6 +333,7 @@ public sealed partial class MainVm : VmBase
                 IsBusy = false;
                 LoadR3Ui();
                 RaiseCmd();
+                RaiseNclEvidenceRefreshed();
             }
         }
 

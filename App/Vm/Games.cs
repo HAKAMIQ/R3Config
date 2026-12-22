@@ -39,6 +39,9 @@ public sealed class ListVm : VmBase
 
     public ObservableCollection<GameVm> Games => _games;
 
+    // Every game RPCS3 has, whatever the list shows now.
+    internal IReadOnlyList<GameVm> Installed => [.. _allGame.Where(game => game.InR3)];
+
     public bool IsEmpty => Games.Count == 0;
 
     public bool HasGames => Games.Count > 0;

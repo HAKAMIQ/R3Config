@@ -19,6 +19,31 @@ public sealed record NclSourceChoice(
     string Name,
     bool IsExternal);
 
+// The exact running boot a live result is measured against: the RPCS3 process
+// (start time and, when known, PID), the boot's reproducible position and line
+// record in that log instance, and the identity and executable hash it logged.
+internal sealed record NclLiveBinding(
+    int? ProcessId,
+    DateTime StartedUtc,
+    long BootOffset,
+    string BootPrefixSha256,
+    string BootRecordSha256,
+    string Serial,
+    string AppVersion,
+    string PpuHash);
+
+// What an eligibility or preview result was bound to when its evidence was
+// taken. Generation counts every evidence change the dialog observed; Live is
+// the running boot, or null for an offline log identified by its content, size
+// and time. LogSha256 is null only for a log above the evidence limit.
+internal sealed record NclEvidenceBinding(
+    long Generation,
+    string LogPath,
+    NclLiveBinding? Live,
+    long LogLength,
+    DateTime LogWriteUtc,
+    string? LogSha256 = null);
+
 // One selector per referenced Artemis option placeholder. The user picks by
 // Label; Selected.Value keeps the canonical raw source value that is handed to
 // conversion, so nothing is ever inferred from the displayed text.
@@ -66,7 +91,8 @@ public sealed class NclImportVm : VmBase
 {
     private readonly AppFlow _flow;
     private readonly Rpcs3InstallDescriptor _install;
-    private readonly Rpcs3GameDescriptor _game;
+    private Rpcs3GameDescriptor _game;
+    private readonly INclEvidenceHost? _host;
     private readonly string _gameTitle;
     private readonly PatMatch[] _enabledMatches;
     private readonly Func<bool> _isRpcs3Running;
@@ -96,6 +122,21 @@ public sealed class NclImportVm : VmBase
     private string _details = string.Empty;
     private readonly AsyncCmd _inspectCmd;
     private readonly AsyncCmd _runKeysCmd;
+    private bool _sessionMissing;
+    private bool _gameMissing;
+    private bool _recomputePending;
+    private bool _hostWasRunning;
+    private bool _detached;
+    private bool _evidenceNeeded;
+    private bool _evidenceCannotHelp;
+    private bool _hasMatchingDefinitions;
+    private readonly NclLiveEvidenceMonitor? _live;
+    private string _liveStatus = string.Empty;
+    private Guid? _liveSessionId;
+    private long _liveMeasuredOffset = -1;
+    private NclLiveBinding? _liveBinding;
+    private NclEvidenceBinding? _previewBinding;
+    private long _evidenceGeneration;
 
     public NclImportVm(
         AppFlow flow,
@@ -105,7 +146,10 @@ public sealed class NclImportVm : VmBase
         IReadOnlyList<PatMatch> enabledMatches,
         Func<bool>? isRpcs3Running = null,
         Func<string, string, bool>? confirm = null,
-        Func<string?>? pickFile = null)
+        Func<string?>? pickFile = null,
+        INclEvidenceHost? host = null,
+        TimeSpan? liveInterval = null,
+        TimeSpan? liveTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(flow);
         ArgumentNullException.ThrowIfNull(install);
@@ -148,6 +192,7 @@ public sealed class NclImportVm : VmBase
         ];
 
         RunKeys = BuildPpuRunKeys(game);
+        _host = host;
 
         PickCmd = new RelayCmd(Pick, () => CanEdit);
         _inspectCmd = new AsyncCmd(() => RunOperationAsync(Inspect), () => CanEdit);
@@ -166,8 +211,62 @@ public sealed class NclImportVm : VmBase
         CloseCmd = new RelayCmd(
             () => CloseReq?.Invoke(this, false),
             () => !IsBusy);
+        EvidenceLaunchCmd = new RelayCmd(
+            () => _host?.LaunchCmd.Execute(null),
+            () => EvidenceActionable && _hasMatchingDefinitions &&
+                  _host!.ShowLaunch && _host.LaunchCmd.CanRun(null));
+        EvidenceCaptureCmd = new RelayCmd(
+            () => _host?.CaptureCmd.Execute(null),
+            () => EvidenceActionable && _evidenceNeeded &&
+                  _host!.ShowCapture && _host.CaptureCmd.CanRun(null));
+        EvidenceRefreshCmd = new RelayCmd(
+            RefreshEvidence,
+            () => EvidenceActionable && _hasMatchingDefinitions &&
+                  _host!.ShowRefresh && _host.RefreshCmd.CanRun(null));
+
+        if (_host is not null)
+        {
+            _hostWasRunning = _host.IsRpcs3Running;
+            if (_hostWasRunning)
+            {
+                RunKeys = [];
+            }
+
+            _host.StateChanged += OnHostStateChanged;
+            _host.EvidenceRefreshed += OnHostEvidenceRefreshed;
+            _live = new NclLiveEvidenceMonitor(
+                _host,
+                () => (_game.Serial, _game.Version, LogPath),
+                () => _detached || !CanEdit,
+                OnLiveTick,
+                liveInterval,
+                liveTimeout,
+                OnLiveFault);
+        }
 
         RefreshPrerequisites();
+
+        // RPCS3 already runs when the dialog opens: its session is read now.
+        if (_hostWasRunning)
+        {
+            _live?.Start();
+        }
+    }
+
+    // Stops listening to the main window and withdraws the evidence demand.
+    // Safe to call more than once; the dialog calls it when it closes.
+    public void Detach()
+    {
+        if (_detached || _host is null)
+        {
+            return;
+        }
+
+        _detached = true;
+        _live?.Shutdown();
+        _host.StateChanged -= OnHostStateChanged;
+        _host.EvidenceRefreshed -= OnHostEvidenceRefreshed;
+        _host.SetEvidenceDemand(false);
     }
 
     public event EventHandler<bool>? CloseReq;
@@ -190,7 +289,7 @@ public sealed class NclImportVm : VmBase
     // Every PPU executable the game's hash evidence knows about. This is the
     // candidate set that address-domain evidence is applied to; it is never
     // what the user chooses from.
-    public IReadOnlyList<string> RunKeys { get; }
+    public IReadOnlyList<string> RunKeys { get; private set; }
 
     // The subset whose proven file-backed ranges actually contain every write
     // of the selected cheat/option instance. Only these are ever presented.
@@ -206,7 +305,11 @@ public sealed class NclImportVm : VmBase
 
     public RelayCmd CloseCmd { get; }
 
-    public bool IsBusy => _isBusy;
+    // The dialog's own operation, or analysis / fingerprint capture running in
+    // the main window: either way the game list is not stable to edit against.
+    public bool IsBusy => _isBusy || HostBusy;
+
+    private bool HostBusy => _host is { IsBusy: true } && !_detached;
 
     public bool CanEdit => !IsBusy && !_applied;
 
@@ -261,6 +364,15 @@ public sealed class NclImportVm : VmBase
         if (_applied)
         {
             CloseReq?.Invoke(this, true);
+            return;
+        }
+
+        // Evidence changed while this operation held the dialog: measure again
+        // against the current game before anything can be previewed.
+        if (_recomputePending && CanEdit)
+        {
+            _recomputePending = false;
+            await RunBusyAsync(RecomputeRunKeys);
         }
     }
 
@@ -395,7 +507,8 @@ public sealed class NclImportVm : VmBase
         IsExternalSource
             ? _inspection?.IsOk == true &&
               SelectedDialect is not null &&
-              File.Exists(FilePath)
+              File.Exists(FilePath) &&
+              SelectedCheat is not { CanConvert: false }
             : SelectedCheat is
               {
                   CanConvert: true,
@@ -817,19 +930,22 @@ public sealed class NclImportVm : VmBase
 
         if (!_inspection.IsOk)
         {
+            // A file whose definitions all need something else is still listed,
+            // each with its real status, so nothing is silently hidden.
+            AddCheats(_inspection.AllCheats);
             InspectionStatus =
                 InspectionError(_inspection.Code);
             SourceNotice = string.Empty;
             CheatHint = string.Empty;
-            RefreshCommands();
+            ApplyCheatSelection();
             return;
         }
 
-        AddCheats(_inspection.StaticCheats);
+        AddCheats(_inspection.AllCheats);
 
         InspectionStatus = UiText.Fmt(
             "Patch.Ncl.InspectionReady",
-            Cheats.Count,
+            Cheats.Count(item => item.CanConvert),
             _inspection.TotalCheats);
 
         SourceNotice = _inspection.SourceHasExactTarget
@@ -890,11 +1006,7 @@ public sealed class NclImportVm : VmBase
 
     private void UpdateCheatHint()
     {
-        if (SelectedCheat is
-            {
-                CanConvert: false,
-                BundledCandidate: not null
-            } unavailable)
+        if (SelectedCheat is { CanConvert: false } unavailable)
         {
             CheatHint = UiText.GetText(
                 unavailable.Status switch
@@ -932,6 +1044,7 @@ public sealed class NclImportVm : VmBase
     // No PPU key survives a change to what it was proven against.
     private void ClearRunKeyEligibility()
     {
+        _sessionMissing = false;
         EligibleRunKeys.Clear();
         _selectedRunKey = null;
         OnChange(nameof(SelectedRunKey));
@@ -955,7 +1068,7 @@ public sealed class NclImportVm : VmBase
 
         if (RunKeys.Count == 0)
         {
-            RunKeyHint = UiText.GetText("Patch.Ncl.NoPpu");
+            RunKeyHint = NoRunKeyHint();
             RefreshCommands();
             return;
         }
@@ -988,9 +1101,21 @@ public sealed class NclImportVm : VmBase
         var sourceSha256 = _inspection?.SourceSha256;
         var cheatIndex = cheat.Index;
 
+        // One log, read once, for the whole measurement, bound to the boot or
+        // log state it came from.
+        var logPath = LogPath;
+        var binding = await CaptureEvidenceBindingAsync(logPath);
+        if (binding is null)
+        {
+            RunKeyHint = UiText.GetText("Patch.Ncl.EvidenceChanged");
+            RefreshCommands();
+            return;
+        }
+
         NclRunKeyEligibilityResult? eligibility;
         try
         {
+            await ProbeRace("acquired");
             eligibility = await Task.Run(() =>
             {
                 if (bundled is not null)
@@ -998,7 +1123,7 @@ public sealed class NclImportVm : VmBase
                     return _flow.DescribeBundledNclRunKeys(
                         new NclBundledManagedPatchRequest(
                             bundled,
-                            LogPath,
+                            logPath,
                             target,
                             optionSelection),
                         candidates);
@@ -1013,7 +1138,7 @@ public sealed class NclImportVm : VmBase
                 return _flow.DescribeNclRunKeys(
                     new NclPpuConversionFileRequest(
                         path,
-                        LogPath,
+                        logPath,
                         dialect.Value,
                         cheatIndex,
                         target,
@@ -1021,10 +1146,24 @@ public sealed class NclImportVm : VmBase
                         optionSelection),
                     candidates);
             });
+            await ProbeRace("published");
         }
         catch (Exception)
         {
             eligibility = null;
+        }
+
+        // A result measured against a boot or log that is no longer current, or
+        // that was read from another one, is never published, eligible or not.
+        if (eligibility?.Candidates.All(item =>
+                item.EvidenceCode != NclPpuDomainEvidenceCode.Success ||
+                OriginMatches(binding, item.EvidenceOrigin)) == false ||
+            !await IsEvidenceCurrentAsync(binding))
+        {
+            ClearRunKeyEligibility();
+            RunKeyHint = UiText.GetText("Patch.Ncl.EvidenceChanged");
+            RefreshCommands();
+            return;
         }
 
         if (eligibility is null ||
@@ -1043,8 +1182,13 @@ public sealed class NclImportVm : VmBase
 
         if (EligibleRunKeys.Count == 0)
         {
-            RunKeyHint =
-                UiText.GetText("Patch.Ncl.RunKeyNoneEligible");
+            // A missing session of this game is not an incompatible cheat:
+            // only when no candidate was ever measured against a session of
+            // this game does the hint ask for a new session.
+            _sessionMissing = IsSessionEvidenceMissing(eligibility.Candidates);
+            RunKeyHint = _sessionMissing
+                ? UiText.GetText("Patch.Ncl.RunKeyNoSession")
+                : UiText.GetText("Patch.Ncl.RunKeyNoneEligible");
 
             // The primary line stays user-facing; the exact stage that excluded
             // each executable goes to the existing Details surface so the real
@@ -1129,9 +1273,19 @@ public sealed class NclImportVm : VmBase
             return;
         }
 
+        var logPath = LogPath;
+        var binding = await CaptureEvidenceBindingAsync(logPath);
+        if (binding is null)
+        {
+            PreviewStatus = UiText.GetText("Patch.Ncl.EvidenceChanged");
+            RefreshCommands();
+            return;
+        }
+
         NclManagedPatchPreview? preview;
         try
         {
+            await ProbeRace("acquired");
             preview = await Task.Run(() =>
             {
                 if (bundled is not null)
@@ -1139,7 +1293,7 @@ public sealed class NclImportVm : VmBase
                     return _flow.PrepareBundledNclManagedPatch(
                         new NclBundledManagedPatchRequest(
                             bundled,
-                            LogPath,
+                            logPath,
                             target,
                             optionSelection),
                         _install,
@@ -1154,7 +1308,7 @@ public sealed class NclImportVm : VmBase
                 return _flow.PrepareNclManagedPatch(
                     new NclPpuConversionFileRequest(
                         path,
-                        LogPath,
+                        logPath,
                         dialect.Value,
                         selectedCheat.Index,
                         target,
@@ -1163,6 +1317,7 @@ public sealed class NclImportVm : VmBase
                     _install,
                     _enabledMatches);
             });
+            await ProbeRace("published");
         }
         catch (Exception)
         {
@@ -1173,7 +1328,20 @@ public sealed class NclImportVm : VmBase
             return;
         }
 
+        // Revalidated at publication: a preview of a boot, game version or log
+        // that changed while it was prepared, or that was read from another boot
+        // than the bound one, is discarded, never shown as ready.
+        if ((preview?.Conversion is { IsOk: true } converted &&
+             !OriginMatches(binding, converted.EvidenceOrigin)) ||
+            !await IsEvidenceCurrentAsync(binding))
+        {
+            InvalidatePreview();
+            PreviewStatus = UiText.GetText("Patch.Ncl.EvidenceChanged");
+            return;
+        }
+
         _preview = preview;
+        _previewBinding = binding;
         Details = PreviewDetails(preview);
 
         if (preview is null || !preview.IsOk ||
@@ -1189,7 +1357,8 @@ public sealed class NclImportVm : VmBase
         PreviewStatus = UiText.Fmt(
             "Patch.Ncl.PreviewReady",
             preview.Conversion.VerifiedByteCount,
-            preview.Conversion.InstructionCount);
+            preview.Conversion.InstructionCount) +
+            LegacyArtemisNotice(preview.Conversion.LegacyArtemisFindings);
 
         OnChange(nameof(HasPreview));
         RefreshCommands();
@@ -1214,6 +1383,15 @@ public sealed class NclImportVm : VmBase
                 return;
             }
 
+            // The preview must still describe the current evidence, both when
+            // Apply is requested and after the user confirms it.
+            if (!await IsEvidenceCurrentAsync(_previewBinding))
+            {
+                InvalidatePreview();
+                ResMsg = UiText.GetText("Patch.Ncl.EvidenceChanged");
+                return;
+            }
+
             var verifiedBytes =
                 _preview.Conversion?.VerifiedByteCount ?? 0;
 
@@ -1226,6 +1404,14 @@ public sealed class NclImportVm : VmBase
                         verifiedBytes),
                     UiText.GetText("Patch.Ncl.Title")))
             {
+                return;
+            }
+
+            if (_preview is null ||
+                !await IsEvidenceCurrentAsync(_previewBinding))
+            {
+                InvalidatePreview();
+                ResMsg = UiText.GetText("Patch.Ncl.EvidenceChanged");
                 return;
             }
 
@@ -1376,6 +1562,12 @@ public sealed class NclImportVm : VmBase
 
             lines.Add($"Verified bytes: {conversion.VerifiedByteCount}");
             lines.Add($"Instructions: {conversion.InstructionCount}");
+            lines.AddRange(conversion.LegacyArtemisFindings.Select(item =>
+                item.Kind is NclArtemisLegacyKind.ValueDiffers or
+                    NclArtemisLegacyKind.AddressDiffers or
+                    NclArtemisLegacyKind.AddressTokenLength
+                    ? $"Legacy Artemis: {item.Kind} line {item.Line}: R3Config {item.R3Config}, Artemis PRX {item.LegacyArtemis}"
+                    : $"Legacy Artemis: {item.Kind} line {item.Line}"));
         }
 
         return string.Join(
@@ -1383,11 +1575,50 @@ public sealed class NclImportVm : VmBase
             lines);
     }
 
+    // D7: a minimal notice under the Preview result when legacy Artemis would
+    // run the converted lines differently. The patch itself is unchanged.
+    private static string LegacyArtemisNotice(
+        IReadOnlyList<NclArtemisLegacyFinding> findings)
+    {
+        var notices = new List<string>();
+        AddLegacyNotice(notices, findings, "Patch.Ncl.Legacy.LineDropped", NclArtemisLegacyKind.LineDropped);
+        AddLegacyNotice(
+            notices,
+            findings,
+            "Patch.Ncl.Legacy.Decode",
+            NclArtemisLegacyKind.ValueDiffers,
+            NclArtemisLegacyKind.AddressDiffers,
+            NclArtemisLegacyKind.AddressTokenLength);
+        AddLegacyNotice(notices, findings, "Patch.Ncl.Legacy.LineBuffer", NclArtemisLegacyKind.LineBufferOverflow);
+        AddLegacyNotice(notices, findings, "Patch.Ncl.Legacy.NotDetermined", NclArtemisLegacyKind.NotDetermined);
+        return notices.Count == 0
+            ? string.Empty
+            : Environment.NewLine + string.Join(Environment.NewLine, notices);
+    }
+
+    private static void AddLegacyNotice(
+        List<string> notices,
+        IReadOnlyList<NclArtemisLegacyFinding> findings,
+        string key,
+        params NclArtemisLegacyKind[] kinds)
+    {
+        var count = findings
+            .Where(item => kinds.Contains(item.Kind))
+            .Select(item => item.Line)
+            .Distinct()
+            .Count();
+        if (count > 0)
+        {
+            notices.Add(UiText.Fmt(key, count));
+        }
+    }
+
     private bool CanPreview()
     {
         var runKey = SelectedRunKey;
 
         return !_applied &&
+               !_gameMissing &&
                IsSourceReady &&
                SelectedCheat is not null &&
                OptionSelectors.All(item => item.HasSelection) &&
@@ -1402,6 +1633,7 @@ public sealed class NclImportVm : VmBase
     private void InvalidatePreview()
     {
         _preview = null;
+        _previewBinding = null;
         PreviewStatus = string.Empty;
         Details = string.Empty;
         OnChange(nameof(HasPreview));
@@ -1427,7 +1659,7 @@ public sealed class NclImportVm : VmBase
 
         if (RunKeys.Count == 0)
         {
-            RunKeyHint = UiText.GetText("Patch.Ncl.NoPpu");
+            RunKeyHint = NoRunKeyHint();
         }
         else if (!File.Exists(LogPath))
         {
@@ -1449,6 +1681,596 @@ public sealed class NclImportVm : VmBase
         UseBundledCmd.RaiseCan();
         PreviewCmd.RaiseCan();
         ApplyCmd.RaiseCan();
+        UpdateEvidenceState();
+    }
+
+    // ---- RPCS3 evidence (launch / fingerprint / refresh) -------------------
+    // The dialog only forwards the main window's existing commands. Whether
+    // evidence can matter is decided here from the discovered cheat status:
+    // discovery, convertibility and apply eligibility stay separate questions.
+
+    public RelayCmd EvidenceLaunchCmd { get; }
+
+    public RelayCmd EvidenceCaptureCmd { get; }
+
+    public RelayCmd EvidenceRefreshCmd { get; }
+
+    public bool HasEvidenceHost => _host is not null && !_detached;
+
+    // The host's commands act on its selected game: only while that is exactly
+    // this dialog's game, and nothing here is running or already applied.
+    private bool EvidenceActionable =>
+        HasEvidenceHost &&
+        !_applied &&
+        !_isBusy &&
+        !_gameMissing &&
+        !HostBusy &&
+        _host!.IsBoundTo(_game.Serial, _game.Version);
+
+    public bool ShowEvidenceRow =>
+        HasEvidenceHost &&
+        (_gameMissing || _hasMatchingDefinitions);
+
+    // Launch follows only the existence of definitions that match this exact
+    // game and version in the active source. Never CanConvert, never the
+    // fingerprint, never the session: launching is not conversion.
+    public bool ShowEvidenceLaunch =>
+        _hasMatchingDefinitions && !_gameMissing && _host is { ShowLaunch: true };
+
+    // Capture has its own reason: a statically convertible cheat is waiting
+    // for a game that has no fingerprint at all.
+    public bool ShowEvidenceCapture =>
+        _evidenceNeeded && !_gameMissing && _host is { ShowCapture: true };
+
+    public bool ShowEvidenceRefresh =>
+        _hasMatchingDefinitions && !_gameMissing && _host is { ShowRefresh: true };
+
+    public string EvidenceHint
+    {
+        get
+        {
+            if (_gameMissing)
+            {
+                return UiText.GetText("Patch.Ncl.Evidence.GameMissing");
+            }
+
+            if (_evidenceCannotHelp)
+            {
+                return UiText.GetText("Patch.Ncl.Evidence.CannotHelp");
+            }
+
+            // The dialog's own live reading speaks for a running game; the host's
+            // launch hint is about closing RPCS3 for a later re-analysis.
+            if (_liveStatus.Length > 0)
+            {
+                return _liveStatus;
+            }
+
+            var hostHint = _host?.Hint;
+            if (!_evidenceNeeded)
+            {
+                return hostHint ?? string.Empty;
+            }
+
+            return string.IsNullOrWhiteSpace(hostHint)
+                ? UiText.GetText("Patch.Ncl.Evidence.Needed")
+                : hostHint;
+        }
+    }
+
+    public string EvidenceStatus =>
+        _evidenceNeeded
+            ? _host?.CaptureStatus ?? string.Empty
+            : string.Empty;
+
+    // Evidence is only useful for a cheat that is statically convertible and
+    // still lacks a usable game/session. A cheat that needs runtime values is
+    // never helped by a fingerprint or a session, and says so instead.
+    private void UpdateEvidenceState()
+    {
+        if (_host is null || _detached || _isBusy)
+        {
+            return;
+        }
+
+        var cheat = SelectedCheat;
+        var convertible = cheat is null
+            ? Cheats.Any(item => item.CanConvert)
+            : IsSourceReady && cheat.CanConvert;
+        var noEligibleKey = EligibleRunKeys.Count == 0;
+        var needed = convertible &&
+                     noEligibleKey &&
+                     (cheat is null
+                         ? RunKeys.Count == 0 || !File.Exists(LogPath)
+                         : RunKeys.Count == 0 ||
+                           !File.Exists(LogPath) ||
+                           _sessionMissing);
+        var cannotHelp = cheat is { CanConvert: false };
+
+        // Definitions the active source lists for this game, in the original
+        // discovery tiers: exact version and same-serial other version alike.
+        // Launching is not conversion: a mismatching-version definition shows
+        // the control too, while CanConvert/Preview/Apply stay blocked for it.
+        var matching = Cheats.Any(item => IsExecutableDefinition(item.Status));
+
+        var changed = needed != _evidenceNeeded ||
+                      cannotHelp != _evidenceCannotHelp ||
+                      matching != _hasMatchingDefinitions;
+        _evidenceNeeded = needed;
+        _evidenceCannotHelp = cannotHelp;
+        _hasMatchingDefinitions = matching;
+
+        // Fingerprint acquisition is offered to a game without any hash only
+        // while a statically convertible cheat is waiting for evidence.
+        _host.SetEvidenceDemand(
+            needed &&
+            RunKeys.Count == 0 &&
+            _game.HCanPpuList.Count == 0);
+
+        if (changed)
+        {
+            RaiseEvidenceChanged();
+        }
+    }
+
+    // Metadata alone (alternative names, PARAM.SFO blocks) and unparsable
+    // entries are listed by discovery but are not cheats.
+    internal static bool IsExecutableDefinition(NclVerifyStat status) =>
+        status is NclVerifyStat.OfflineStaticCandidate or
+            NclVerifyStat.OptionSelectionRequired or
+            NclVerifyStat.RuntimeEvidenceRequired or
+            NclVerifyStat.ConstantRuntimeRequired or
+            NclVerifyStat.Unsupported;
+
+    // ---- live evidence (RPCS3 running) -------------------------------------
+    // Identity discovery only: the running game's serial, APP_VER and executable
+    // hash from RPCS3.log. Address evidence and run-key eligibility are still
+    // measured by the existing collector, and Apply stays blocked while RPCS3
+    // runs. A log fingerprint never resolves pointer chains or runtime values.
+
+    public string LiveStatus => _liveStatus;
+
+    internal Task LiveLoop => _live?.Loop ?? Task.CompletedTask;
+
+    private void RefreshEvidence()
+    {
+        if (_host is null || _detached)
+        {
+            return;
+        }
+
+        bool running;
+        try
+        {
+            running = _host.QueryRunning().Running;
+        }
+        catch (Exception ex)
+        {
+            // Whether RPCS3 runs is unknown: neither reading is started.
+            OnLiveFault(ex);
+            return;
+        }
+
+        if (running)
+        {
+            _evidenceGeneration++;
+            _liveMeasuredOffset = -1;
+            _live?.Restart();
+            return;
+        }
+
+        _host.RefreshCmd.Execute(null);
+    }
+
+    internal Exception? LiveFault => _live?.LastFault;
+
+    // A reading failed unexpectedly. What it last proved is withdrawn before
+    // the failure is shown: raising the generation alone already makes every
+    // bound eligibility and preview stale, whatever happens after it.
+    private void OnLiveFault(Exception fault)
+    {
+        if (_detached)
+        {
+            return;
+        }
+
+        _evidenceGeneration++;
+        _liveSessionId = null;
+        _liveBinding = null;
+        _liveMeasuredOffset = -1;
+        _recomputePending = false;
+        RunKeys = [];
+        OnChange(nameof(RunKeys));
+        ClearRunKeyEligibility();
+        InvalidatePreview();
+        SetLiveStatus(UiText.Fmt("Patch.Ncl.Live.ReadError", fault.Message));
+    }
+
+    private bool OnLiveTick(NclLiveTick tick)
+    {
+        if (_detached)
+        {
+            return false;
+        }
+
+        var snapshot = tick.Snapshot;
+        // Keep evidence from the final process-exit read for the offline
+        // workflow. A stopped boot is never evidence of a still-running game.
+        var sessionId = snapshot.State == NclLiveSessionState.Verified &&
+                        (!snapshot.SessionStopped || tick.Ended) &&
+                        !tick.TimedOut
+            ? snapshot.SessionId
+            : null;
+        var changed = sessionId != _liveSessionId;
+        if (changed || (sessionId is null && tick.Running && RunKeys.Count != 0))
+        {
+            _evidenceGeneration++;
+            _liveBinding = sessionId is null ? null : BindLive(tick);
+            _liveSessionId = sessionId;
+            RunKeys = sessionId is null
+                ? []
+                : BuildPpuRunKeys(_game with { AuthPpu = [snapshot.PpuHashes[0]] });
+            OnChange(nameof(RunKeys));
+            ClearRunKeyEligibility();
+            InvalidatePreview();
+            RefreshCommands();
+        }
+
+        if (sessionId is not null &&
+            (changed || (_sessionMissing && snapshot.Offset != _liveMeasuredOffset)))
+        {
+            _liveMeasuredOffset = snapshot.Offset;
+            _recomputePending = _initialized;
+            RunPendingRecompute();
+        }
+
+        SetLiveStatus(LiveMessage(tick));
+        return true;
+    }
+
+    // ---- evidence binding ----------------------------------------------------
+    // The live monitor pauses while the dialog is busy, so a reboot, a version
+    // change or a new RPCS3 process during an in-flight measurement would only
+    // be seen on the next tick. Every eligibility and preview result is
+    // therefore bound to the evidence it was taken from and revalidated by an
+    // independent read before it is published and before Apply.
+
+    // Test seam: awaited at "acquired" (binding taken, evidence not yet read)
+    // and "published" (evidence read, not yet revalidated).
+    internal Func<string, Task>? RaceProbe { get; set; }
+
+    private Task ProbeRace(string stage) =>
+        RaceProbe?.Invoke(stage) ?? Task.CompletedTask;
+
+    private static NclLiveBinding? BindLive(NclLiveTick tick)
+    {
+        var snapshot = tick.Snapshot;
+        var emulator = tick.Process;
+        if (emulator.StartedUtc is not { } started ||
+            snapshot.BootOffset is not { } boot ||
+            string.IsNullOrEmpty(snapshot.BootPrefixSha256) ||
+            string.IsNullOrEmpty(snapshot.BootRecordSha256) ||
+            string.IsNullOrEmpty(snapshot.Serial) ||
+            string.IsNullOrEmpty(snapshot.AppVersion) ||
+            snapshot.PpuHashes.Count == 0)
+        {
+            return null;
+        }
+
+        return new NclLiveBinding(
+            emulator.ProcessId,
+            started,
+            boot,
+            snapshot.BootPrefixSha256,
+            snapshot.BootRecordSha256,
+            snapshot.Serial,
+            snapshot.AppVersion,
+            snapshot.PpuHashes[0]);
+    }
+
+    // Null when the evidence cannot be bound: a live session whose boot is not
+    // fully identified, or a log that cannot be identified, fails closed.
+    private async Task<NclEvidenceBinding?> CaptureEvidenceBindingAsync(string logPath)
+    {
+        var generation = _evidenceGeneration;
+        if (_liveSessionId is not null)
+        {
+            return _liveBinding is { } live
+                ? new NclEvidenceBinding(generation, logPath, live, -1, default)
+                : null;
+        }
+
+        try
+        {
+            var info = new FileInfo(logPath);
+            return info.Exists
+                ? new NclEvidenceBinding(
+                    generation,
+                    logPath,
+                    null,
+                    info.Length,
+                    info.LastWriteTimeUtc,
+                    await Task.Run(() => NclPpuAddressDomainEvidenceCollector.HashLog(logPath)))
+                : null;
+        }
+        catch (Exception ex) when (
+            ex is IOException or
+            UnauthorizedAccessException or
+            ArgumentException or
+            NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    // Whether the evidence really was read from the bound boot (live) or the
+    // bound log content (offline), as the collector itself reports.
+    private static bool OriginMatches(
+        NclEvidenceBinding binding,
+        NclPpuEvidenceOrigin? origin)
+    {
+        var (expected, actual) = binding.Live is { } live
+            ? (live.BootRecordSha256, origin?.BootRecordSha256)
+            : (binding.LogSha256, origin?.LogSha256);
+        return expected is not null &&
+               string.Equals(expected, actual, StringComparison.Ordinal);
+    }
+
+    // True only when nothing the result was measured against has changed:
+    // the dialog observed no evidence change, the same log is preferred, and
+    // an independent read still finds the bound boot (live) or the identical
+    // log (offline). Never throws; any failure is "not current".
+    private async Task<bool> IsEvidenceCurrentAsync(NclEvidenceBinding? binding)
+    {
+        if (binding is null ||
+            _detached ||
+            binding.Generation != _evidenceGeneration)
+        {
+            return false;
+        }
+
+        bool current;
+        try
+        {
+            if (!string.Equals(
+                    binding.LogPath,
+                    LogPath,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            var run = _host?.QueryRunning() ?? new NclRunningState(false, null);
+            if (binding.Live is { } live)
+            {
+                if (run.Running &&
+                    (run.StartedUtc != live.StartedUtc ||
+                     run.ProcessId != live.ProcessId))
+                {
+                    return false;
+                }
+
+                var path = binding.LogPath;
+                var serial = _game.Serial;
+                var version = _version;
+                var snapshot = await Task.Run(() =>
+                    new NclLiveSessionReader(path, serial, version, live.StartedUtc).Update());
+                current = snapshot.State == NclLiveSessionState.Verified &&
+                          (!run.Running || !snapshot.SessionStopped) &&
+                          snapshot.BootOffset == live.BootOffset &&
+                          string.Equals(
+                              snapshot.BootPrefixSha256,
+                              live.BootPrefixSha256,
+                              StringComparison.Ordinal) &&
+                          string.Equals(
+                              snapshot.BootRecordSha256,
+                              live.BootRecordSha256,
+                              StringComparison.Ordinal) &&
+                          string.Equals(
+                              snapshot.Serial,
+                              live.Serial,
+                              StringComparison.OrdinalIgnoreCase) &&
+                          PatVer.Equals(snapshot.AppVersion, live.AppVersion) &&
+                          snapshot.PpuHashes.Count > 0 &&
+                          string.Equals(
+                              snapshot.PpuHashes[0],
+                              live.PpuHash,
+                              StringComparison.OrdinalIgnoreCase);
+            }
+            else
+            {
+                // An offline result is not current once RPCS3 runs again or
+                // the log was written after it was measured. Size and time are
+                // the cheap check; the content decides, because a replaced log
+                // can keep both.
+                var info = new FileInfo(binding.LogPath);
+                current = !run.Running &&
+                          info.Exists &&
+                          info.Length == binding.LogLength &&
+                          info.LastWriteTimeUtc == binding.LogWriteUtc &&
+                          string.Equals(
+                              await Task.Run(() =>
+                                  NclPpuAddressDomainEvidenceCollector.HashLog(binding.LogPath)),
+                              binding.LogSha256,
+                              StringComparison.Ordinal);
+            }
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+
+        // Re-checked after the read: an event handled meanwhile wins.
+        return current &&
+               !_detached &&
+               binding.Generation == _evidenceGeneration;
+    }
+
+    private string LiveMessage(NclLiveTick tick)
+    {
+        var snapshot = tick.Snapshot;
+        if (tick.Ended)
+        {
+            return UiText.GetText("Patch.Ncl.Live.Ended");
+        }
+
+        if (snapshot.SessionStopped && !tick.TimedOut)
+        {
+            return UiText.GetText("Patch.Ncl.Live.Waiting");
+        }
+
+        return snapshot.State switch
+        {
+            NclLiveSessionState.Verified when _sessionMissing || tick.TimedOut =>
+                UiText.GetText("Patch.Ncl.Live.Insufficient"),
+            NclLiveSessionState.Verified =>
+                UiText.Fmt(
+                    "Patch.Ncl.Live.Verified",
+                    snapshot.Serial ?? string.Empty,
+                    snapshot.AppVersion ?? string.Empty),
+            NclLiveSessionState.AwaitingHash =>
+                UiText.GetText("Patch.Ncl.Live.Reading"),
+            NclLiveSessionState.WrongGame =>
+                UiText.Fmt(
+                    "Patch.Ncl.Live.WrongGame",
+                    snapshot.Serial ?? string.Empty,
+                    _game.Serial),
+            NclLiveSessionState.WrongVersion =>
+                UiText.Fmt(
+                    "Patch.Ncl.Live.WrongVersion",
+                    snapshot.AppVersion ?? string.Empty,
+                    _version ?? string.Empty),
+            NclLiveSessionState.UnboundProcess =>
+                UiText.GetText("Patch.Ncl.Live.UnboundProcess"),
+            NclLiveSessionState.Error =>
+                UiText.Fmt(
+                    "Patch.Ncl.Live.ReadError",
+                    snapshot.Error ?? string.Empty),
+            _ when tick.TimedOut =>
+                UiText.GetText("Patch.Ncl.Live.Insufficient"),
+            _ => UiText.GetText("Patch.Ncl.Live.Waiting")
+        };
+    }
+
+    private void SetLiveStatus(string value)
+    {
+        if (_liveStatus == value)
+        {
+            return;
+        }
+
+        _liveStatus = value;
+        OnChange(nameof(LiveStatus));
+        OnChange(nameof(EvidenceHint));
+    }
+
+    private void RaiseEvidenceChanged()
+    {
+        OnChange(nameof(ShowEvidenceRow));
+        OnChange(nameof(ShowEvidenceLaunch));
+        OnChange(nameof(ShowEvidenceCapture));
+        OnChange(nameof(ShowEvidenceRefresh));
+        OnChange(nameof(EvidenceHint));
+        OnChange(nameof(EvidenceStatus));
+        EvidenceLaunchCmd.RaiseCan();
+        EvidenceCaptureCmd.RaiseCan();
+        EvidenceRefreshCmd.RaiseCan();
+    }
+
+    private void OnHostStateChanged(object? sender, EventArgs e)
+    {
+        if (_detached)
+        {
+            return;
+        }
+
+        // RPCS3 starting or stopping changes which session the log belongs to:
+        // a preview prepared before that no longer matches the evidence.
+        var running = _host!.IsRpcs3Running;
+        if (running != _hostWasRunning)
+        {
+            _hostWasRunning = running;
+            _evidenceGeneration++;
+            InvalidatePreview();
+            if (running)
+            {
+                _liveSessionId = null;
+                _liveBinding = null;
+                RunKeys = [];
+                OnChange(nameof(RunKeys));
+                ClearRunKeyEligibility();
+                SetLiveStatus(string.Empty);
+            }
+        }
+
+        if (running)
+        {
+            _live?.Start();
+        }
+
+        OnChange(nameof(IsBusy));
+        OnChange(nameof(CanEdit));
+        RaiseEvidenceChanged();
+        PickCmd.RaiseCan();
+        CloseCmd.RaiseCan();
+        _inspectCmd.RaiseCan();
+        _runKeysCmd.RaiseCan();
+        UseBundledCmd.RaiseCan();
+        PreviewCmd.RaiseCan();
+        ApplyCmd.RaiseCan();
+        RunPendingRecompute();
+    }
+
+    // The main window finished an analysis: the game list was rebuilt, so the
+    // descriptor held here may be stale. Re-resolve by exact serial + version;
+    // a missing or ambiguous game blocks Preview/Apply instead of guessing.
+    private void OnHostEvidenceRefreshed(object? sender, EventArgs e)
+    {
+        if (_detached || _applied)
+        {
+            return;
+        }
+
+        var current = _host!.FindGame(_game.Serial, _game.Version);
+        _evidenceGeneration++;
+        InvalidatePreview();
+        if (current is null)
+        {
+            _gameMissing = true;
+            ClearRunKeyEligibility();
+            RunKeyHint = UiText.GetText("Patch.Ncl.Evidence.GameMissing");
+            RaiseEvidenceChanged();
+            RefreshCommands();
+            return;
+        }
+
+        _gameMissing = false;
+        _game = current;
+        if (!_host.IsRpcs3Running)
+        {
+            _liveSessionId = null;
+            _liveBinding = null;
+            RunKeys = BuildPpuRunKeys(current);
+        }
+        OnChange(nameof(RunKeys));
+        OnChange(nameof(GameIdentity));
+
+        // Measured again as soon as the dialog is editable: the main window may
+        // still be finishing the capture that triggered this analysis.
+        _recomputePending = _initialized;
+        RefreshCommands();
+        RunPendingRecompute();
+    }
+
+    private void RunPendingRecompute()
+    {
+        if (!_recomputePending || !CanEdit)
+        {
+            return;
+        }
+
+        _recomputePending = false;
+        _runKeysCmd.Execute(null);
     }
 
     private static string InspectionError(
@@ -1466,6 +2288,26 @@ public sealed class NclImportVm : VmBase
             _ =>
                 UiText.GetText("Patch.Ncl.ParseFailed")
         };
+    }
+
+    internal static bool IsSessionEvidenceMissing(
+        IReadOnlyList<NclRunKeyCandidate> candidates)
+    {
+        return candidates.Count > 0 &&
+               candidates.All(item =>
+                   !item.IsEligible &&
+                   item.EvidenceCode is
+                       NclPpuDomainEvidenceCode.SessionNotFound or
+                       NclPpuDomainEvidenceCode.HashNotFound);
+    }
+
+    // No authoritative hash: a captured fingerprint alone is never a run key
+    // (it carries no PT_LOAD evidence), so say what is really missing.
+    private string NoRunKeyHint()
+    {
+        return _game.HCanPpuList.Count > 0
+            ? UiText.GetText("Patch.Ncl.NoSession")
+            : UiText.GetText("Patch.Ncl.NoPpu");
     }
 
     private static string[] BuildPpuRunKeys(

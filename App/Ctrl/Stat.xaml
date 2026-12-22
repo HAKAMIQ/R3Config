@@ -1,6 +1,7 @@
 <UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:lang="clr-namespace:R3Config.Lang"
+             xmlns:ctrl="clr-namespace:R3Config.Ctrl"
              x:Class="R3Config.Ctrl.StatBar"
              AutomationProperties.AutomationId="StatusBar.Root"
              FlowDirection="{DynamicResource App.FlowDirection}"
@@ -53,6 +54,7 @@
                     HorizontalAlignment="Stretch">
 
                 <TextBlock Text="{Binding R3Status}"
+                           ctrl:Announce.Text="{Binding R3Status}"
                            Style="{StaticResource StatBarLocalizedStatusText}"
                            ToolTip="{Binding R3VerTip}"
                            AutomationProperties.AutomationId="StatusBar.Rpcs3"
@@ -65,6 +67,7 @@
                     HorizontalAlignment="Stretch">
 
                 <TextBlock Text="{Binding Status}"
+                           ctrl:Announce.Text="{Binding Status}"
                            Style="{StaticResource StatBarLocalizedStatusText}"
                            ToolTip="{lang:TextExt Key=Status.DataTip}"
                            AutomationProperties.AutomationId="StatusBar.Data"

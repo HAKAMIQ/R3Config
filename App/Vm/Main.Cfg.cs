@@ -77,7 +77,7 @@ public sealed partial class MainVm : VmBase
 
             LoadBkp();
             MakePlan();
-            UiDlg.Info(
+            ReportApplied(
                 UiText.Fmt("Msg.CfgApplySuccess", result.ChgList.Count),
                 UiText.GetText("Dialog.ApplyCfgTitle"));
         }

@@ -106,7 +106,7 @@ public sealed partial class MainVm : VmBase
             LoadCan();
             LoadPat();
             MakePrev();
-            UiDlg.Info(
+            ReportApplied(
                 UiText.Fmt(
                     OkKey(section),
                     result.ChgList.Count),
@@ -263,7 +263,7 @@ public sealed partial class MainVm : VmBase
             LoadBkp();
             LoadPat();
             MakePrev();
-            UiDlg.Info(
+            _info(
                 UiText.GetText("Patch.Artemis.RemoveSuccess"),
                 UiText.GetText("Patch.Artemis.RemoveSelected"));
         }

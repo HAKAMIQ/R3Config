@@ -7,8 +7,12 @@ namespace R3Config.Application;
 public sealed class ConfigUseCase(
     PlanService planService,
     ConfigApplyService applyService,
-    IRpcs3MutationGuard mutationGuard)
+    IRpcs3MutationGuard mutationGuard,
+    Rpcs3BuildIdentityProbe? buildIdentityProbe = null)
 {
+    private readonly Rpcs3BuildIdentityProbe _buildIdentityProbe =
+        buildIdentityProbe ?? new Rpcs3BuildIdentityProbe();
+
     public CfgPlan Build(
         Rpcs3InstallDescriptor install,
         Rpcs3GameDescriptor game,
@@ -65,7 +69,18 @@ public sealed class ConfigUseCase(
     {
         Check(plan, install);
         var backupRoot = Rpcs3AppPaths.BkpRoot(install);
-        var validator = VldFunc(install);
+        var guard = VldFunc(install);
+
+        // Every phase, the commit included, so RPCS3 cannot be replaced
+        // between the check and the write.
+        PathVld validator = (phase, root, targets) =>
+        {
+            guard(phase, root, targets);
+            Rpcs3SettingSupport.EnsureInstalled(
+                changes,
+                install,
+                _buildIdentityProbe);
+        };
         validator(
             PatPhase.Stg,
             backupRoot,

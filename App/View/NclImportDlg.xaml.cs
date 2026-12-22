@@ -57,6 +57,7 @@ public partial class NclImportDlg : Window
         if (_viewModel is not null)
         {
             _viewModel.CloseReq -= OnCloseRequested;
+            _viewModel.Detach();
             _viewModel = null;
         }
 

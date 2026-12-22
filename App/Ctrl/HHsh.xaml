@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:lang="clr-namespace:R3Config.Lang"
+             xmlns:ctrl="clr-namespace:R3Config.Ctrl"
              x:Class="R3Config.Ctrl.HHshView"
              mc:Ignorable="d"
              FlowDirection="{DynamicResource App.FlowDirection}"
@@ -151,6 +152,7 @@
 
                 <TextBlock Margin="0,8,0,0"
                            Text="{Binding HCanary.LogStat}"
+                           ctrl:Announce.Text="{Binding HCanary.LogStat}"
                            TextWrapping="Wrap">
 
                     <TextBlock.Style>

@@ -209,6 +209,12 @@
                             AutomationProperties.Name="{lang:TextExt Key=HCanary.Delete}"
                             FlowDirection="{DynamicResource App.TextFlowDirection}"
                             TextBlock.TextAlignment="Center" />
+
+                    <Button Content="{lang:TextExt Key=HCanary.UseCurrentGame}"
+                            Command="{Binding HCanary.UseCmd}"
+                            Style="{StaticResource HCanTargetsActionButton}"
+                            ToolTip="{lang:TextExt Key=HCanary.UseCurrentGame}"
+                            AutomationProperties.Name="{lang:TextExt Key=HCanary.UseCurrentGame}" />
                 </StackPanel>
             </Grid>
         </Grid>

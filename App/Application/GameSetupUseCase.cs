@@ -19,8 +19,12 @@ public sealed class GameSetupUseCase(
     IRpcs3MutationGuard mutationGuard,
     PatchRequirementCatalogService? requirementCatalogService = null,
     string? requirementCatalogPath = null,
-    string? appBaseDirectory = null)
+    string? appBaseDirectory = null,
+    Rpcs3BuildIdentityProbe? buildIdentityProbe = null)
 {
+    private readonly Rpcs3BuildIdentityProbe _buildIdentityProbe =
+        buildIdentityProbe ?? new Rpcs3BuildIdentityProbe();
+
     private readonly PatchRequirementCatalogService _requirementCatalogService =
         requirementCatalogService ?? new PatchRequirementCatalogService();
 
@@ -167,6 +171,7 @@ public sealed class GameSetupUseCase(
                 "The current RPCS3 custom config is invalid or unreadable.");
         }
 
+        Rpcs3SettingSupport.EnsureWritable(pendingSettings, preview.Plan.BaseConfiguration.RuntimeBuild);
         var preparedText = R3Yaml.Build(
             customConfigPath,
             pendingSettings);
@@ -309,6 +314,8 @@ public sealed class GameSetupUseCase(
                     "The current RPCS3 custom config is invalid or unreadable.");
             }
 
+            Rpcs3SettingSupport.EnsureWritable(settings, preview.Plan.BaseConfiguration.RuntimeBuild);
+            Rpcs3SettingSupport.EnsureInstalled(settings, install, _buildIdentityProbe);
             var content = R3Yaml.Build(
                 customConfigPath,
                 settings);
@@ -484,6 +491,11 @@ public sealed class GameSetupUseCase(
                     install,
                     paths,
                     [root]);
+
+                Rpcs3SettingSupport.EnsureInstalled(
+                    settings,
+                    install,
+                    _buildIdentityProbe);
 
                 PatchFileTransactionService.ValidateExpectedState(
                     officialPath,

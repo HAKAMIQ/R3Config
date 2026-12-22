@@ -356,7 +356,7 @@ public sealed partial class MainVm
             _setupError = string.Empty;
             _setupResult = resultMessage;
             RefreshGameSetupPresentation();
-            _info(resultMessage, UiText.GetText("Setup.GameReady"));
+            ReportApplied(resultMessage, UiText.GetText("Setup.GameReady"));
         }
         catch (Exception ex)
         {

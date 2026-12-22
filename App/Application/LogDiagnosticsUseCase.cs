@@ -92,6 +92,11 @@ public sealed class LogDiagnosticsUseCase(
             notes.Add("PartialLog");
         }
 
+        if (session.EventsLimited)
+        {
+            notes.Add("EventsLimited");
+        }
+
         if (session.Analysis is not null)
         {
             // Which evidence snapshot this diagnosis was evaluated against.

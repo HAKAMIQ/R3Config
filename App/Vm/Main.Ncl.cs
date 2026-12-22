@@ -36,7 +36,9 @@ public sealed partial class MainVm : VmBase
             selected.Game.Title,
             Preview.Enabled(),
             _isRun,
-            _confirm);
+            _confirm,
+            host: CreateNclEvidenceHost());
+        var applied = false;
 
         try
         {
@@ -52,6 +54,7 @@ public sealed partial class MainVm : VmBase
                 LoadPat();
                 MakePrev();
                 RefreshGameSetupPlan();
+                applied = true;
             }
         }
         catch (Exception ex)
@@ -62,7 +65,16 @@ public sealed partial class MainVm : VmBase
         }
         finally
         {
+            // The dialog is modal and gone: drop its subscriptions and its
+            // evidence demand so nothing outlives it.
+            viewModel.Detach();
             LoadR3Ui();
+        }
+
+        // Only a question: the window itself already said what was applied.
+        if (applied && CanLaunchSelectedGame(LaunchInstall))
+        {
+            ReportApplied(viewModel.ResMsg, UiText.GetText("Patch.Ncl.Title"));
         }
     }
 }

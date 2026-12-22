@@ -122,7 +122,8 @@
 
                     <Border MinHeight="32"
                             Style="{StaticResource R3ValuePill}"
-                            FlowDirection="LeftToRight">
+                            FlowDirection="LeftToRight"
+                            ToolTip="{Binding Advanced.CatVer}">
 
                         <TextBlock Text="{Binding Advanced.CatVer}"
                                    Style="{StaticResource R3TechnicalValueText}" />
@@ -181,6 +182,24 @@
                             ToolTip="{lang:TextExt Key=Adv.CopyLogTip}"
                             Command="{Binding CopyCmd}"
                             TextBlock.TextAlignment="{DynamicResource App.TextAlignment}" />
+
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Right">
+
+                        <Button AutomationProperties.AutomationId="Advanced.CatalogInfo"
+                                Content="{lang:TextExt Key=Adv.ShowCatInfo}"
+                                Style="{StaticResource AdvCompactActionButton}"
+                                ToolTip="{lang:TextExt Key=Adv.ShowCatInfoTip}"
+                                Command="{Binding InfoCmd}" />
+
+                        <Button AutomationProperties.AutomationId="Advanced.ExportCatalog"
+                                Margin="8,0,0,0"
+                                Content="{lang:TextExt Key=Adv.ExportCat}"
+                                Style="{StaticResource AdvCompactActionButton}"
+                                ToolTip="{lang:TextExt Key=Adv.ExportCatTip}"
+                                Command="{Binding ExpCmd}" />
+                    </StackPanel>
                 </Grid>
             </Grid>
         </Border>

@@ -2954,7 +2954,7 @@ public static partial class NoteSvc
             ["To unlock the hidden \"Bancho Ratchet\" skin, input the following code in-game:"] =
                 "لفتح سكن «Bancho Ratchet» المخفي، أدخل الرمز التالي داخل اللعبة:",
             ["To use resolution scaling for this title, enable the \"Allow Blit Engine Upscaling\" setting"] =
-                "لاستخدام resolution scaling في هذه اللعبة، فعل إعداد «Allow Blit Engine Upscaling».",
+                "لاستخدام resolution scaling في هذه اللعبة، فعل إعداد «Allow Blit Engine Upscaling» في إصدارات RPCS3 الأقدم. منذ الإصدار v0.0.42-19891 حل محله «Disable Blit Engine Upscaling» بمعنى معاكس، فأبقه معطلا (القيمة الافتراضية).",
             ["To use the skateboard controller, first add a normal pad in port 1, and in port 2 set handler (top left) to Skateboard, and set Device Class (bottom) to Skateboard"] =
                 "لاستخدام يد تحكم لوح التزلج (skateboard)، أضف أولا pad عاديا في المنفذ 1، وفي المنفذ 2 اضبط handler (أعلى اليسار) على Skateboard، واضبط Device Class (في الأسفل) على Skateboard.",
             ["Tom Clancy's Splinter Cell: Chaos Theory is capped to 35 FPS. This is normal and happens on real hardware"] =

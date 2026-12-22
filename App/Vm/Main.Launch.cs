@@ -3,6 +3,8 @@ using System.IO;
 using System.Threading.Tasks;
 using R3Config.Application;
 using R3Config.Lang;
+using R3Config.Mdl;
+using R3Config.Svc;
 
 namespace R3Config.Vm;
 
@@ -50,21 +52,75 @@ public sealed partial class MainVm
         }
     }
 
-    private bool CanLaunchSelectedGame()
+    // Normal game launch. Eligibility is deliberately independent of hash
+    // evidence and of any patch system. Three surfaces use the same checks: the
+    // play button of the main window and the question after a change was applied
+    // (PlayCmd, owner decision of 2026-12-19), the NCL dialog (through
+    // INclEvidenceHost) and the discovery window (Main.DiscoveryHost.cs).
+    // Fingerprint capture (FingerprintCaptureCmd) stays the separate
+    // verification action.
+    internal Func<Rpcs3InstallDescriptor, Rpcs3GameDescriptor, GameLaunchResult>? DirectLaunch { get; set; }
+
+    internal Func<string, string, bool>? AskPlay { get; set; }
+
+    // The library scan at startup is enough: a game can be started before
+    // RPCS3 was analyzed.
+    private Rpcs3InstallDescriptor? LaunchInstall =>
+        _install ?? (File.Exists(ExePath) ? Rpcs3InstallService.FromExe(ExePath) : null);
+
+    // Kept here, not in Main.cs, which the architecture contract bounds below
+    // 500 lines. Created on first use on the UI thread like the other commands.
+    private RelayCmd? _playCmd;
+
+    public RelayCmd PlayCmd =>
+        _playCmd ??= new RelayCmd(Play, () => CanLaunchSelectedGame(LaunchInstall));
+
+    // The game alone, without the RPCS3 window where this RPCS3 allows it.
+    private void Play() =>
+        LaunchSelectedGame(LaunchInstall, DirectLaunch ?? _flow.LaunchGameDirect);
+
+    // Reports a successful change and offers to start the game with it. Where
+    // no game could start, it only reports.
+    internal void ReportApplied(string message, string title)
     {
-        return !_disposed &&
-               _install is not null &&
-               File.Exists(_install.ExePath) &&
-               NeedsHashEvidence &&
-               !IsBusy &&
-               !RunUi;
+        if (!CanLaunchSelectedGame(LaunchInstall))
+        {
+            _info(message, title);
+        }
+        else if ((AskPlay ?? UiDlg.Confirm)(UiText.Fmt("Play.Ask", message), title))
+        {
+            Play();
+        }
     }
 
-    private void LaunchSelectedGame()
+    private bool CanLaunchSelectedGame() =>
+        CanLaunchSelectedGame(_install);
+
+    private bool CanLaunchSelectedGame(Rpcs3InstallDescriptor? install)
     {
-        if (_install is null || GameList.SelGame is null)
+        return !_disposed &&
+               install is not null &&
+               File.Exists(install.ExePath) &&
+               GameList.SelGame is { InR3: true } &&
+               !IsBusy &&
+               !RunUi &&
+               !IsFingerprintCaptureRunning;
+    }
+
+    private void LaunchSelectedGame() =>
+        LaunchSelectedGame(_install, _launchGame);
+
+    // Null when nothing was started and nothing failed.
+    private GameLaunchResult? LaunchSelectedGame(
+        Rpcs3InstallDescriptor? install,
+        Func<Rpcs3InstallDescriptor, Rpcs3GameDescriptor, GameLaunchResult> launch)
+    {
+        var selected = GameList.SelGame;
+        if (!CanLaunchSelectedGame(install) ||
+            install is null ||
+            selected is null)
         {
-            return;
+            return null;
         }
 
         try
@@ -73,7 +129,9 @@ public sealed partial class MainVm
             {
                 SetHashLaunchState(HashLaunchState.AlreadyRunning);
                 SetRunUi(isRunning: true);
-                return;
+                ReportLaunchFailure(
+                    UiText.GetText("PatchReadiness.PlayAlreadyRunning"));
+                return null;
             }
         }
         catch (Exception ex)
@@ -81,39 +139,70 @@ public sealed partial class MainVm
             SetHashLaunchState(
                 HashLaunchState.Failed,
                 ex.Message);
-            return;
+            ReportLaunchFailure(
+                UiText.Fmt(
+                    "PatchReadiness.LaunchFailed",
+                    ex.Message));
+            return null;
         }
 
-        var result = _launchGame(
-            _install,
-            GameList.SelGame.Game);
+        // Cheats ticked but not yet enabled are not in patch_config.yml, so
+        // RPCS3 would boot without them. Enabling itself is synchronous and
+        // transactional, so any completed activation is already on disk here.
+        if (Preview.SelChtOn &&
+            !_confirm(
+                UiText.GetText("Msg.LaunchWithPendingCheats"),
+                UiText.GetText("PatchReadiness.LaunchAction")))
+        {
+            Log(UiText.GetText("Msg.LaunchCancelled"));
+            return null;
+        }
+
+        var result = launch(
+            install,
+            selected.Game);
         switch (result.Error)
         {
             case GameLaunchError.None when result.Started:
                 SetHashLaunchState(HashLaunchState.Started);
                 SetRunUi(isRunning: true);
                 Log(UiText.Fmt(
-                    "PatchReadiness.LaunchStarted",
-                    GameList.SelGame.Title));
+                    "PatchReadiness.PlayStarted",
+                    selected.Title));
                 break;
             case GameLaunchError.Rpcs3Missing:
-                SetHashLaunchState(
-                    HashLaunchState.Failed,
-                    UiText.GetText("PatchReadiness.LaunchRpcs3Missing"));
+                FailLaunch(UiText.GetText("PatchReadiness.LaunchRpcs3Missing"));
                 break;
             case GameLaunchError.GameIdentityMissing:
-                SetHashLaunchState(
-                    HashLaunchState.Failed,
-                    UiText.Fmt(
-                        "PatchReadiness.LaunchGameIdentityMissing",
-                        result.Detail ?? GameList.SelGame.Serial));
+                FailLaunch(UiText.Fmt(
+                    "PatchReadiness.LaunchGameIdentityMissing",
+                    result.Detail ?? selected.Serial));
                 break;
             default:
-                SetHashLaunchState(
-                    HashLaunchState.Failed,
-                    result.Detail ?? UiText.GetText("Ui.Unknown"));
+                FailLaunch(result.Detail ?? UiText.GetText("Ui.Unknown"));
                 break;
         }
+
+        return result;
+    }
+
+    private void FailLaunch(string detail)
+    {
+        SetHashLaunchState(
+            HashLaunchState.Failed,
+            detail);
+        ReportLaunchFailure(
+            UiText.Fmt(
+                "PatchReadiness.LaunchFailed",
+                detail));
+    }
+
+    private void ReportLaunchFailure(string message)
+    {
+        Log(message);
+        _info(
+            message,
+            UiText.GetText("PatchReadiness.LaunchAction"));
     }
 
     private async Task RefreshHashEvidenceAsync()
@@ -157,7 +246,7 @@ public sealed partial class MainVm
     private bool CanRefreshHashEvidence()
     {
         return !_disposed &&
-               NeedsHashEvidence &&
+               GameList.SelGame is { InR3: true } &&
                !IsBusy &&
                File.Exists(ExePath);
     }
@@ -213,9 +302,11 @@ public sealed partial class MainVm
         OnChange(nameof(FingerprintCaptureStatus));
         OnPatchPresentationChanged();
         LaunchGameCmd.RaiseCan();
+        PlayCmd.RaiseCan();
         HashRefreshCmd.RaiseCan();
         FingerprintCaptureCmd.RaiseCan();
         FingerprintReverifyCmd.RaiseCan();
+        RaiseNclEvidenceStateChanged();
     }
 
     private enum HashLaunchState

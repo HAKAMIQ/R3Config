@@ -3,6 +3,9 @@ using System.Windows.Controls;
 
 namespace R3Config.Svc;
 
+// The timing is the default value of every element, not something set when an
+// element loads: WPF raises Loaded only in branches with a handler of their own,
+// so a class handler for it never reached most tooltip owners.
 internal static class ToolTipPolicy
 {
     internal const int InitialShowDelayMs = 600;
@@ -18,41 +21,14 @@ internal static class ToolTipPolicy
             return;
         }
 
-        EventManager.RegisterClassHandler(
-            typeof(FrameworkElement),
-            FrameworkElement.LoadedEvent,
-            new RoutedEventHandler(ApplyOnLoaded),
-            handledEventsToo: true);
+        SetDefault(ToolTipService.InitialShowDelayProperty, InitialShowDelayMs);
+        SetDefault(ToolTipService.BetweenShowDelayProperty, BetweenShowDelayMs);
+        SetDefault(ToolTipService.ShowDurationProperty, ShowDurationMs);
+        SetDefault(ToolTipService.ShowOnDisabledProperty, true);
 
         _registered = true;
     }
 
-    private static void ApplyOnLoaded(
-        object sender,
-        RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement element ||
-            ToolTipService.GetToolTip(element) is null)
-        {
-            return;
-        }
-
-        Apply(element);
-    }
-
-    internal static void Apply(FrameworkElement element)
-    {
-        ToolTipService.SetInitialShowDelay(
-            element,
-            InitialShowDelayMs);
-        ToolTipService.SetBetweenShowDelay(
-            element,
-            BetweenShowDelayMs);
-        ToolTipService.SetShowDuration(
-            element,
-            ShowDurationMs);
-        ToolTipService.SetShowOnDisabled(
-            element,
-            true);
-    }
+    private static void SetDefault(DependencyProperty property, object value) =>
+        property.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(value));
 }

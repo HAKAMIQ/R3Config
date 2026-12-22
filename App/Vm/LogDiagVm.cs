@@ -45,7 +45,9 @@ public sealed class DiagEventVm(LogEvent item)
 {
     public LogEvent Model { get; } = item;
 
-    public string Categories => string.Join(" / ", Model.Categories.Select(SymptomText.Text));
+    public string Categories => Model.AfterExit
+        ? UiText.Fmt("Diag.Stage.AfterExit", string.Join(" / ", Model.Categories.Select(SymptomText.Text)))
+        : string.Join(" / ", Model.Categories.Select(SymptomText.Text));
 
     public string Where => $"{Model.Level} {Model.Channel}";
 
@@ -433,7 +435,7 @@ public sealed class LogDiagVm : VmBase
         if (_state == LogDiagState.Ready && primary?.Event is { } observed)
         {
             var symptom = SymptomText.Text(observed.Primary);
-            var before = session.Timeline.LastOrDefault(step => step.Line < observed.Line && !step.Stage.StartsWith("Problem:", StringComparison.Ordinal));
+            var before = session.Timeline.LastOrDefault(step => step.Line < observed.Line && !step.Stage.Contains(':', StringComparison.Ordinal));
             rows.Add(new DiagLineVm(
                 UiText.GetText("Diag.Overview.Detected"),
                 before is null ? symptom : UiText.Fmt("Diag.Overview.After", symptom, StageText(before.Stage)),
@@ -678,7 +680,9 @@ public sealed class LogDiagVm : VmBase
     private static string StageText(string stage) =>
         stage.StartsWith("Problem:", StringComparison.Ordinal) && Enum.TryParse<LogCategory>(stage["Problem:".Length..], out var category)
             ? SymptomText.Text(category)
-            : UiText.GetText($"Diag.Stage.{stage}");
+            : stage.StartsWith("AfterExit:", StringComparison.Ordinal) && Enum.TryParse(stage["AfterExit:".Length..], out category)
+                ? UiText.Fmt("Diag.Stage.AfterExit", SymptomText.Text(category))
+                : UiText.GetText($"Diag.Stage.{stage}");
 
     private static bool Same(string left, string right) =>
         string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);

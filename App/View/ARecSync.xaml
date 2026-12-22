@@ -181,6 +181,7 @@
                         </StackPanel>
 
                         <TextBlock Text="{Binding Sync.RunStatus}"
+                                   ctrl:Announce.Text="{Binding Sync.RunStatus}"
                                    Style="{StaticResource AdvLocalizedDescriptionText}" />
                     </StackPanel>
                 </Grid>
@@ -282,7 +283,7 @@
             </Grid.RowDefinitions>
 
             <TextBlock Grid.Row="0"
-                       Text="{lang:TextExt Key=Sync.Changes}"
+                       Text="{Binding Sync.ChangesTitle}"
                        Style="{StaticResource AdvLocalizedRowTitleText}" />
 
             <DataGrid Grid.Row="2"

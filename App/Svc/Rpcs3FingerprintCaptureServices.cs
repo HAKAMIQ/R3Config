@@ -15,16 +15,41 @@ public sealed class Rpcs3OwnedProcessController
     private static readonly TimeSpan StartTimeTolerance =
         TimeSpan.FromMilliseconds(500);
 
+    private readonly Func<Process, string?> _readImagePath;
+
+    public Rpcs3OwnedProcessController()
+        : this(ProcessImagePath.TryRead)
+    {
+    }
+
+    internal Rpcs3OwnedProcessController(
+        Func<Process, string?> readImagePath)
+    {
+        _readImagePath = readImagePath ??
+            throw new ArgumentNullException(nameof(readImagePath));
+    }
+
+    private enum OpenState
+    {
+        Opened,
+
+        // Ended, or another executable or start time: not the launched process.
+        NotOurs,
+
+        // Still there, but its identity could not be read.
+        Unreadable
+    }
+
     public bool TryAttach(
         string executablePath,
         int processId,
         out DateTime processStartedUtc)
     {
         processStartedUtc = default;
-        if (!TryOpenLaunched(
+        if (TryOpenLaunched(
                 executablePath,
                 processId,
-                out var process))
+                out var process) != OpenState.Opened)
         {
             return false;
         }
@@ -52,13 +77,16 @@ public sealed class Rpcs3OwnedProcessController
         int processId,
         DateTime processStartedUtc)
     {
-        if (!TryOpenOwned(
-                executablePath,
-                processId,
-                processStartedUtc,
-                out var process))
+        var state = TryOpenOwned(
+            executablePath,
+            processId,
+            processStartedUtc,
+            out var process);
+        if (state != OpenState.Opened)
         {
-            return false;
+            // An attached process that cannot be read now has not ended:
+            // reporting an exit would leave it running without an owner.
+            return state == OpenState.Unreadable;
         }
 
         using (process)
@@ -79,11 +107,11 @@ public sealed class Rpcs3OwnedProcessController
         int processId,
         DateTime processStartedUtc)
     {
-        if (!TryOpenOwned(
+        if (TryOpenOwned(
                 executablePath,
                 processId,
                 processStartedUtc,
-                out var process))
+                out var process) != OpenState.Opened)
         {
             return false;
         }
@@ -139,11 +167,19 @@ public sealed class Rpcs3OwnedProcessController
         TimeSpan gracefulTimeout,
         CancellationToken cancellationToken)
     {
-        if (!TryOpenOwned(
-                executablePath,
-                processId,
-                launchedUtc,
-                out var process))
+        var state = TryOpenOwned(
+            executablePath,
+            processId,
+            launchedUtc,
+            out var process);
+        if (state == OpenState.Unreadable)
+        {
+            return new Rpcs3OwnedProcessStopResult(
+                Stopped: false,
+                Error: "The identity of the running process could not be read, so it was not stopped.");
+        }
+
+        if (state != OpenState.Opened)
         {
             return new Rpcs3OwnedProcessStopResult(
                 Stopped: true);
@@ -236,19 +272,20 @@ public sealed class Rpcs3OwnedProcessController
         }
     }
 
-    private static bool TryOpenOwned(
+    private OpenState TryOpenOwned(
         string executablePath,
         int processId,
         DateTime processStartedUtc,
         out Process process)
     {
         process = null!;
-        if (!TryOpenLaunched(
-                executablePath,
-                processId,
-                out var candidate))
+        var state = TryOpenLaunched(
+            executablePath,
+            processId,
+            out var candidate);
+        if (state != OpenState.Opened)
         {
-            return false;
+            return state;
         }
 
         try
@@ -259,11 +296,11 @@ public sealed class Rpcs3OwnedProcessController
                 StartTimeTolerance)
             {
                 candidate.Dispose();
-                return false;
+                return OpenState.NotOurs;
             }
 
             process = candidate;
-            return true;
+            return OpenState.Opened;
         }
         catch (Exception ex) when (
             ex is InvalidOperationException or
@@ -271,11 +308,13 @@ public sealed class Rpcs3OwnedProcessController
             NotSupportedException)
         {
             candidate.Dispose();
-            return false;
+            return ex is InvalidOperationException
+                ? OpenState.NotOurs
+                : OpenState.Unreadable;
         }
     }
 
-    private static bool TryOpenLaunched(
+    private OpenState TryOpenLaunched(
         string executablePath,
         int processId,
         out Process process)
@@ -283,53 +322,51 @@ public sealed class Rpcs3OwnedProcessController
         process = null!;
         if (processId <= 0 || string.IsNullOrWhiteSpace(executablePath))
         {
-            return false;
+            return OpenState.NotOurs;
         }
 
+        Process? candidate = null;
         try
         {
-            var expectedPath = Path.GetFullPath(executablePath);
-            var candidate = Process.GetProcessById(processId);
-            if (candidate.HasExited ||
-                !MatchesExecutablePath(candidate, expectedPath))
+            candidate = Process.GetProcessById(processId);
+            var match = candidate.HasExited
+                ? ProcessImageMatch.Mismatch
+                : ProcessImagePath.Compare(
+                    candidate,
+                    executablePath,
+                    _readImagePath);
+
+            // A process that ended while it was being read has no path either.
+            if (match == ProcessImageMatch.Unreadable && candidate.HasExited)
+            {
+                match = ProcessImageMatch.Mismatch;
+            }
+
+            if (match != ProcessImageMatch.Match)
             {
                 candidate.Dispose();
-                return false;
+                return match == ProcessImageMatch.Unreadable
+                    ? OpenState.Unreadable
+                    : OpenState.NotOurs;
             }
 
             process = candidate;
-            return true;
+            return OpenState.Opened;
         }
         catch (Exception ex) when (
             ex is ArgumentException or
-            InvalidOperationException or
-            Win32Exception or
-            NotSupportedException or
-            PathTooLongException)
+            InvalidOperationException)
         {
-            return false;
-        }
-    }
-
-    private static bool MatchesExecutablePath(
-        Process candidate,
-        string expectedPath)
-    {
-        try
-        {
-            var actualPath = candidate.MainModule?.FileName;
-            return !string.IsNullOrWhiteSpace(actualPath) &&
-                   Path.GetFullPath(actualPath).Equals(
-                       expectedPath,
-                       StringComparison.OrdinalIgnoreCase);
+            // No process has this id, or it ended.
+            candidate?.Dispose();
+            return OpenState.NotOurs;
         }
         catch (Exception ex) when (
-            ex is InvalidOperationException or
-            Win32Exception or
-            NotSupportedException or
-            ArgumentException)
+            ex is Win32Exception or
+            NotSupportedException)
         {
-            return true;
+            candidate?.Dispose();
+            return OpenState.Unreadable;
         }
     }
 

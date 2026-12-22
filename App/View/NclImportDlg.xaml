@@ -1,6 +1,7 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:lang="clr-namespace:R3Config.Lang"
+        xmlns:ctrl="clr-namespace:R3Config.Ctrl"
         xmlns:svc="clr-namespace:R3Config.Svc"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         x:Class="R3Config.View.NclImportDlg"
@@ -701,6 +702,51 @@
                                            AutomationProperties.Name="{lang:TextExt Key=Patch.Ncl.PpuRunKey}" />
                             </StackPanel>
 
+                            <StackPanel x:Name="NclEvidenceStage"
+                                        Visibility="{Binding ShowEvidenceRow,
+                                                             Converter={StaticResource BoolToVisibilityConverter}}">
+
+                                <Separator Margin="0,12" />
+
+                                <TextBlock x:Name="NclEvidenceHint"
+                                           Text="{Binding EvidenceHint}"
+                                           Style="{StaticResource NclHintText}"
+                                           AutomationProperties.Name="{lang:TextExt Key=Patch.Ncl.Evidence.Title}" />
+
+                                <TextBlock Text="{Binding EvidenceStatus}"
+                                           ctrl:Announce.Text="{Binding EvidenceStatus}"
+                                           Style="{StaticResource NclHintText}" />
+
+                                <WrapPanel Margin="0,8,0,0">
+
+                                    <Button x:Name="NclEvidenceLaunch"
+                                            Command="{Binding EvidenceLaunchCmd}"
+                                            Content="{lang:TextExt Key=PatchReadiness.LaunchAction}"
+                                            Style="{StaticResource NclSecondaryActionButton}"
+                                            Margin="0,0,8,0"
+                                            Visibility="{Binding ShowEvidenceLaunch,
+                                                                 Converter={StaticResource BoolToVisibilityConverter}}"
+                                            AutomationProperties.Name="{lang:TextExt Key=PatchReadiness.LaunchAction}" />
+
+                                    <Button x:Name="NclEvidenceCapture"
+                                            Command="{Binding EvidenceCaptureCmd}"
+                                            Content="{lang:TextExt Key=Patch.Ncl.Evidence.Capture}"
+                                            Style="{StaticResource NclSecondaryActionButton}"
+                                            Margin="0,0,8,0"
+                                            Visibility="{Binding ShowEvidenceCapture,
+                                                                 Converter={StaticResource BoolToVisibilityConverter}}"
+                                            AutomationProperties.Name="{lang:TextExt Key=Patch.Ncl.Evidence.Capture}" />
+
+                                    <Button x:Name="NclEvidenceRefresh"
+                                            Command="{Binding EvidenceRefreshCmd}"
+                                            Content="{lang:TextExt Key=Patch.Ncl.Evidence.Refresh}"
+                                            Style="{StaticResource NclSecondaryActionButton}"
+                                            Visibility="{Binding ShowEvidenceRefresh,
+                                                                 Converter={StaticResource BoolToVisibilityConverter}}"
+                                            AutomationProperties.Name="{lang:TextExt Key=Patch.Ncl.Evidence.Refresh}" />
+                                </WrapPanel>
+                            </StackPanel>
+
                             <Separator Margin="0,12" />
 
                             <Grid FlowDirection="LeftToRight">
@@ -721,6 +767,7 @@
 
                                 <TextBlock Grid.Column="2"
                                            Text="{Binding InspectionStatus}"
+                                           ctrl:Announce.Text="{Binding InspectionStatus}"
                                            Style="{StaticResource NclStatusText}"
                                            VerticalAlignment="Center"
                                            TextWrapping="Wrap"
@@ -728,6 +775,7 @@
                             </Grid>
 
                             <TextBlock Text="{Binding PreviewStatus}"
+                                       ctrl:Announce.Text="{Binding PreviewStatus}"
                                        Style="{StaticResource NclHintText}"
                                        AutomationProperties.Name="{lang:TextExt Key=Patch.Ncl.Preview}" />
 

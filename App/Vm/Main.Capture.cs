@@ -61,9 +61,18 @@ public sealed partial class MainVm
         selected.Game.PpuList.Count == 0 &&
         selected.Game.HCanPpuList.Count == 0;
 
+    // The open NCL dialog demands evidence for a cheat that evidence can help
+    // and the game has no fingerprint at all. Never set outside that dialog.
+    public bool NeedsNclFingerprint =>
+        _nclEvidenceDemand &&
+        GameList.SelGame is { InR3: true } selected &&
+        selected.Game.PpuList.Count == 0 &&
+        selected.Game.HCanPpuList.Count == 0;
+
     public bool ShowFingerprintCaptureAction =>
         NeedsCanaryFingerprint ||
-        NeedsArtemisFingerprint;
+        NeedsArtemisFingerprint ||
+        NeedsNclFingerprint;
 
     public bool ShowFingerprintCaptureStatus =>
         HasCanaryDefinition ||
@@ -139,7 +148,7 @@ public sealed partial class MainVm
                 replaceExisting: false);
         }
 
-        return NeedsArtemisFingerprint
+        return NeedsArtemisFingerprint || NeedsNclFingerprint
             ? RunFingerprintCaptureAsync(
                 CanaryHashExpectation.Empty,
                 replaceExisting: false)
@@ -399,12 +408,14 @@ public sealed partial class MainVm
         OnChange(nameof(HasUnmatchedCanaryFingerprint));
         OnChange(nameof(NeedsCanaryFingerprint));
         OnChange(nameof(NeedsArtemisFingerprint));
+        OnChange(nameof(NeedsNclFingerprint));
         OnChange(nameof(ShowFingerprintCaptureAction));
         OnChange(nameof(ShowFingerprintCaptureStatus));
         OnChange(nameof(FingerprintCaptureStatus));
         OnPatchPresentationChanged();
         FingerprintCaptureCmd.RaiseCan();
         FingerprintReverifyCmd.RaiseCan();
+        RaiseNclEvidenceStateChanged();
     }
 
     private string CaptureErrorText()

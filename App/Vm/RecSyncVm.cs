@@ -175,6 +175,11 @@ public sealed class RecSyncVm : VmBase
 
     public bool HasStoreNote => _storeNote.Length > 0;
 
+    // The table shows the newest MaxRows; the title says so when there are more.
+    public string ChangesTitle => (_data?.History?.Count ?? 0) is var all && all > MaxRows
+        ? UiText.Fmt("Sync.ChangesNewest", MaxRows.ToString(CultureInfo.CurrentCulture), all.ToString(CultureInfo.CurrentCulture))
+        : UiText.GetText("Sync.Changes");
+
     public bool HasChanges => Changes.Count > 0;
 
     public bool HasNoChanges => Changes.Count == 0;
@@ -268,6 +273,7 @@ public sealed class RecSyncVm : VmBase
             Changes.Add(new RecSyncChangeRowVm(change));
         }
 
+        OnChange(nameof(ChangesTitle));
         OnChange(nameof(HasChanges));
         OnChange(nameof(HasNoChanges));
     }

@@ -42,7 +42,12 @@ public sealed record NclManagedPatchCheatChoice(
     string? Notes,
     NclCorpusCheatCandidate? BundledCandidate = null,
     IReadOnlyList<NclManagedPatchOptionSet>? OptionSets = null,
-    int DuplicateOrdinal = 0)
+    int DuplicateOrdinal = 0,
+    // Discovery of an external file lists every definition with its real
+    // verification status, exactly like the bundled corpus. Only a definition
+    // that stays null/true here can reach conversion.
+    NclVerifyStat? ExternalStatus = null,
+    bool ExternalCanConvert = true)
 {
     // Index is the internal parsed-cheat index and is never shown: leaking it
     // beside the name reads as a version or a code, and under RTL it lands on
@@ -63,11 +68,14 @@ public sealed record NclManagedPatchCheatChoice(
 
     public NclVerifyStat Status =>
         BundledCandidate?.Status ??
+        ExternalStatus ??
         (RequiresOptionSelection
             ? NclVerifyStat.OptionSelectionRequired
             : NclVerifyStat.OfflineStaticCandidate);
 
-    public bool CanConvert => BundledCandidate?.CanConvert ?? true;
+    public bool CanConvert =>
+        BundledCandidate?.CanConvert ??
+        ExternalCanConvert;
 
     // False only for a same-serial, different-version discovery candidate.
     // Apply stays blocked at the use-case layer regardless of this value;
@@ -92,7 +100,14 @@ public sealed record NclManagedPatchInspection(
     int TotalCheats,
     bool SourceHasExactTarget,
     string? Error,
-    string? SourceSha256 = null);
+    string? SourceSha256 = null,
+    // Every definition the file holds, in source order, with its verification
+    // status. StaticCheats stays the convertible subset.
+    IReadOnlyList<NclManagedPatchCheatChoice>? DiscoveredCheats = null)
+{
+    public IReadOnlyList<NclManagedPatchCheatChoice> AllCheats =>
+        DiscoveredCheats ?? StaticCheats;
+}
 
 public enum NclManagedPatchSourceKind
 {
@@ -240,10 +255,15 @@ public sealed class NclManagedPatchUseCase(
         }
 
         var choices = new List<NclManagedPatchCheatChoice>();
+        var discovered = new List<NclManagedPatchCheatChoice>();
 
         for (var index = 0; index < document.Cheats.Count; index++)
         {
             var status = verification.Items[index].Status;
+            var listed = document.Cheats[index];
+            var listedNotes = listed.Notes.Count == 0
+                ? null
+                : string.Join(Environment.NewLine, listed.Notes);
 
             // An option cheat is offered so the user can make the explicit
             // choice its source demands. Its verification status stays
@@ -255,26 +275,39 @@ public sealed class NclManagedPatchUseCase(
                 var optionSets = DescribeRequiredOptions(optionCheat);
                 if (optionSets.Count == 0)
                 {
+                    discovered.Add(
+                        new NclManagedPatchCheatChoice(
+                            index,
+                            listed.Name,
+                            listed.Author,
+                            listedNotes,
+                            ExternalStatus: status,
+                            ExternalCanConvert: false));
                     continue;
                 }
 
-                choices.Add(
-                    new NclManagedPatchCheatChoice(
-                        index,
-                        optionCheat.Name,
-                        optionCheat.Author,
-                        optionCheat.Notes.Count == 0
-                            ? null
-                            : string.Join(
-                                Environment.NewLine,
-                                optionCheat.Notes),
-                        null,
-                        optionSets));
+                var optionChoice = new NclManagedPatchCheatChoice(
+                    index,
+                    optionCheat.Name,
+                    optionCheat.Author,
+                    listedNotes,
+                    null,
+                    optionSets);
+                choices.Add(optionChoice);
+                discovered.Add(optionChoice);
                 continue;
             }
 
             if (status != NclVerifyStat.OfflineStaticCandidate)
             {
+                discovered.Add(
+                    new NclManagedPatchCheatChoice(
+                        index,
+                        listed.Name,
+                        listed.Author,
+                        listedNotes,
+                        ExternalStatus: status,
+                        ExternalCanConvert: false));
                 continue;
             }
 
@@ -283,6 +316,14 @@ public sealed class NclManagedPatchUseCase(
             if (!lowering.IsOk ||
                 lowering.Code != NclStaticLowerCode.Success)
             {
+                discovered.Add(
+                    new NclManagedPatchCheatChoice(
+                        index,
+                        listed.Name,
+                        listed.Author,
+                        listedNotes,
+                        ExternalStatus: status,
+                        ExternalCanConvert: false));
                 continue;
             }
 
@@ -290,12 +331,13 @@ public sealed class NclManagedPatchUseCase(
                 ? null
                 : string.Join(Environment.NewLine, cheat.Notes);
 
-            choices.Add(
-                new NclManagedPatchCheatChoice(
-                    index,
-                    cheat.Name,
-                    cheat.Author,
-                    notes));
+            var staticChoice = new NclManagedPatchCheatChoice(
+                index,
+                cheat.Name,
+                cheat.Author,
+                notes);
+            choices.Add(staticChoice);
+            discovered.Add(staticChoice);
         }
 
         if (choices.Count == 0)
@@ -304,7 +346,8 @@ public sealed class NclManagedPatchUseCase(
                 NclManagedPatchInspectionCode.NoStaticCandidates,
                 "The selected NCL file contains no cheat that passes the verified offline-static lowering path.",
                 identity,
-                document.Cheats.Count);
+                document.Cheats.Count,
+                discovered.ToArray());
         }
 
         return new NclManagedPatchInspection(
@@ -317,7 +360,8 @@ public sealed class NclManagedPatchUseCase(
             identity.VersionsForSerial(serial).Any(candidate =>
                 PatVer.Equals(candidate, version)),
             null,
-            sourceSha256);
+            sourceSha256,
+            discovered.ToArray());
     }
 
     public NclManagedPatchPreview Prepare(
@@ -1019,7 +1063,24 @@ public sealed class NclManagedPatchUseCase(
                current.BindingCode == preview.BindingCode &&
                current.EmissionCode == preview.EmissionCode &&
                current.InstructionCount == preview.InstructionCount &&
-               current.VerifiedByteCount == preview.VerifiedByteCount;
+               current.VerifiedByteCount == preview.VerifiedByteCount &&
+               SameBootEvidence(
+                   preview.EvidenceOrigin,
+                   current.EvidenceOrigin);
+    }
+
+    // The same boot must supply the evidence of the preview and of the write.
+    // Lines logged after that boot's executable hash do not change the record;
+    // another boot or another emulator run does, even with equal patch text.
+    private static bool SameBootEvidence(
+        NclPpuEvidenceOrigin? preview,
+        NclPpuEvidenceOrigin? current)
+    {
+        return preview?.BootRecordSha256 is { } boot &&
+               string.Equals(
+                   boot,
+                   current?.BootRecordSha256,
+                   StringComparison.Ordinal);
     }
 
     private static (string Text, string Sha256) ReadSource(string path)
@@ -1249,7 +1310,8 @@ public sealed class NclManagedPatchUseCase(
         NclManagedPatchInspectionCode code,
         string error,
         NclSourceIdentity? identity = null,
-        int totalCheats = 0)
+        int totalCheats = 0,
+        IReadOnlyList<NclManagedPatchCheatChoice>? discovered = null)
     {
         return new NclManagedPatchInspection(
             false,
@@ -1258,7 +1320,8 @@ public sealed class NclManagedPatchUseCase(
             [],
             totalCheats,
             false,
-            error);
+            error,
+            DiscoveredCheats: discovered);
     }
 
     private static NclManagedPatchPreview Failure(

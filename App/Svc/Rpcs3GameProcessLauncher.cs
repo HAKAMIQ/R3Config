@@ -8,17 +8,16 @@ public sealed class Rpcs3GameProcessLauncher : IRpcs3GameProcessLauncher
     public int Start(
         string executablePath,
         string workingDirectory,
-        string bootTarget)
+        string bootTarget,
+        bool noGui,
+        string? configPath = null)
     {
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = executablePath,
-            WorkingDirectory = workingDirectory,
-            UseShellExecute = false
-        };
-        startInfo.ArgumentList.Add(bootTarget);
-
-        var process = Process.Start(startInfo);
+        var process = Process.Start(StartInfo(
+            executablePath,
+            workingDirectory,
+            bootTarget,
+            noGui,
+            configPath));
         if (process is null)
         {
             throw new InvalidOperationException(
@@ -29,5 +28,33 @@ public sealed class Rpcs3GameProcessLauncher : IRpcs3GameProcessLauncher
         {
             return process.Id;
         }
+    }
+
+    internal static ProcessStartInfo StartInfo(
+        string executablePath,
+        string workingDirectory,
+        string bootTarget,
+        bool noGui,
+        string? configPath = null)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = executablePath,
+            WorkingDirectory = workingDirectory,
+            UseShellExecute = false
+        };
+        if (noGui)
+        {
+            startInfo.ArgumentList.Add(Rpcs3CommandLine.NoGui);
+        }
+
+        if (configPath is not null)
+        {
+            startInfo.ArgumentList.Add(Rpcs3CommandLine.Config);
+            startInfo.ArgumentList.Add(configPath);
+        }
+
+        startInfo.ArgumentList.Add(bootTarget);
+        return startInfo;
     }
 }

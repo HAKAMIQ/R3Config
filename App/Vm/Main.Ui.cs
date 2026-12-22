@@ -417,10 +417,12 @@ public sealed partial class MainVm : VmBase
         InfoCmd.RaiseCan();
         ExpCmd.RaiseCan();
         LaunchGameCmd.RaiseCan();
+        PlayCmd.RaiseCan();
         HashRefreshCmd.RaiseCan();
         FingerprintCaptureCmd.RaiseCan();
         FingerprintReverifyCmd.RaiseCan();
         PrepareGameCmd.RaiseCan();
+        RaiseNclEvidenceStateChanged();
     }
 
     private void Log(string message)

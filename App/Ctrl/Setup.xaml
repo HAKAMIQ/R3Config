@@ -1,6 +1,7 @@
 <UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:lang="clr-namespace:R3Config.Lang"
+             xmlns:ctrl="clr-namespace:R3Config.Ctrl"
              x:Class="R3Config.Ctrl.SetupView"
              AutomationProperties.AutomationId="Setup.Root"
              FlowDirection="{DynamicResource App.FlowDirection}"
@@ -73,6 +74,7 @@
             <StackPanel HorizontalAlignment="Stretch">
 
                 <TextBlock Text="{Binding SetupStatus}"
+                           ctrl:Announce.Text="{Binding SetupStatus}"
                            AutomationProperties.AutomationId="Setup.Status"
                            Style="{StaticResource SectionCaptionText}"
                            FlowDirection="{DynamicResource App.TextFlowDirection}"

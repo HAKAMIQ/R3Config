@@ -46,11 +46,11 @@
     },
     {
       "wikiKey": "delay each odd mfc command",
-      "displayName": "Delay Each Odd MFC",
+      "displayName": "Delay Each Odd MFC Command",
       "declaredAtFrozenHead": false,
       "lastChangeBuild": null,
       "lastChangeCommit": null,
-      "evidence": "NO_HISTORY_FOUND_UNDER_THIS_NAME"
+      "evidence": "GUI_LABEL_OF_YAML_KEY: Core/MFC Commands Shuffling Limit = 1 (RPCS3 settings_dialog checkbox, since 5f729d4dbf38bccce4f4e5a2726ec7d11242c4e2, build 12788); no YAML key has this name"
     },
     {
       "wikiKey": "disable native float16 support",

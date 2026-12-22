@@ -20,14 +20,6 @@ public partial class GameList : UserControl
 
     }
 
-    private void ToolTipOwner_Loaded(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement element)
-        {
-            ToolTipPolicy.Apply(element);
-        }
-    }
-
     private void GameImagePreview_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button button ||
