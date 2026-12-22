@@ -63,7 +63,15 @@ public sealed record NclPpuConversionResult(
     NclRpcS3EmitCode? EmissionCode,
     int InstructionCount,
     int VerifiedByteCount,
-    string? Error);
+    string? Error)
+{
+    // ArtemisPs3 only: where the legacy Artemis GUI/PRX would run the
+    // converted opcode-0 lines differently. Diagnostic; never alters PatchText.
+    public IReadOnlyList<NclArtemisLegacyFinding> LegacyArtemisFindings { get; init; } = [];
+
+    // The log and boot the address evidence of this conversion came from.
+    public NclPpuEvidenceOrigin? EvidenceOrigin { get; init; }
+}
 
 public enum NclRunKeyEligibilityCode
 {
@@ -85,7 +93,10 @@ public sealed record NclRunKeyCandidate(
     bool IsEligible,
     NclPpuDomainEvidenceCode EvidenceCode,
     NclAddressBindCode? BindingCode,
-    string? Error);
+    string? Error)
+{
+    public NclPpuEvidenceOrigin? EvidenceOrigin { get; init; }
+}
 
 public sealed record NclRunKeyEligibilityResult(
     bool IsOk,

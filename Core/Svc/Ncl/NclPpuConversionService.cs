@@ -41,9 +41,12 @@ public static class NclPpuConversionService
         }
 
         NclDoc document;
+        string text;
         try
         {
-            document = NclParser.Read(
+            text = R3Bound.ReadUtf8(request.NclPath, NclParser.MaxNclBytes, "NCL file");
+            document = NclParser.ReadText(
+                text,
                 request.NclPath,
                 request.Dialect,
                 request.OptionSelection);
@@ -64,13 +67,15 @@ public static class NclPpuConversionService
             NclPpuAddressDomainEvidenceCollector.CollectFile(
                 request.RpcS3LogPath,
                 request.Target.Serial,
-                request.Target.RunKey);
+                request.Target.RunKey,
+                request.Target.Version);
 
         return ConvertParsed(
             document,
             request.CheatIndex,
             request.Target,
-            evidence);
+            evidence,
+            text);
     }
 
     public static NclPpuConversionResult ConvertTextFile(
@@ -130,13 +135,15 @@ public static class NclPpuConversionService
             NclPpuAddressDomainEvidenceCollector.CollectFile(
                 request.RpcS3LogPath,
                 request.Target.Serial,
-                request.Target.RunKey);
+                request.Target.RunKey,
+                request.Target.Version);
 
         return ConvertParsed(
             document,
             request.CheatIndex,
             request.Target,
-            evidence);
+            evidence,
+            request.NclText);
     }
 
     public static NclPpuConversionResult ConvertText(
@@ -197,13 +204,15 @@ public static class NclPpuConversionService
                 request.RpcS3LogText,
                 request.Target.Serial,
                 request.Target.RunKey,
-                request.LogSourcePath);
+                request.LogSourcePath,
+                request.Target.Version);
 
         return ConvertParsed(
             document,
             request.CheatIndex,
             request.Target,
-            evidence);
+            evidence,
+            request.NclText);
     }
 
     // Which of several candidate PPU executables the selected cheat/option
@@ -273,7 +282,8 @@ public static class NclPpuConversionService
                 NclPpuAddressDomainEvidenceCollector.CollectFile(
                     request.RpcS3LogPath,
                     request.Target.Serial,
-                    runKey));
+                    runKey,
+                    request.Target.Version));
     }
 
     private static NclRunKeyEligibilityResult DescribeParsedRunKeys(
@@ -342,7 +352,10 @@ public static class NclPpuConversionService
                         false,
                         evidence.Code,
                         null,
-                        evidence.Error));
+                        evidence.Error)
+                    {
+                        EvidenceOrigin = evidence.Origin
+                    });
                 continue;
             }
 
@@ -357,7 +370,10 @@ public static class NclPpuConversionService
                     binding.Code == NclAddressBindCode.Success,
                     evidence.Code,
                     binding.Code,
-                    binding.Error));
+                    binding.Error)
+                {
+                    EvidenceOrigin = evidence.Origin
+                });
         }
 
         return new NclRunKeyEligibilityResult(
@@ -372,7 +388,8 @@ public static class NclPpuConversionService
         NclDoc document,
         int cheatIndex,
         NclPpuConversionTarget target,
-        NclPpuDomainEvidenceResult evidence)
+        NclPpuDomainEvidenceResult evidence,
+        string sourceText)
     {
         ArgumentNullException.ThrowIfNull(document);
 
@@ -482,7 +499,13 @@ public static class NclPpuConversionService
             emission.Code,
             emission.InstructionCount,
             emission.VerifiedByteCount,
-            null);
+            null)
+        {
+            LegacyArtemisFindings = document.Dialect == NclDialect.ArtemisPs3
+                ? NclArtemisLegacyCompat.Analyze(NclArtemisLegacyCompat.GuiLines(sourceText), cheat)
+                : [],
+            EvidenceOrigin = evidence.Origin
+        };
     }
 
     // The resolved cheat and the converted cheat must be the same one, so a

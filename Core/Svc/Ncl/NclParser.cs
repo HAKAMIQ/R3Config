@@ -8,7 +8,7 @@ namespace R3Config.Svc;
 
 public static class NclParser
 {
-    private const long MaxNclBytes = 2L * 1024 * 1024;
+    internal const long MaxNclBytes = 2L * 1024 * 1024;
 
     private static readonly Regex SerialRx = new(
         @"(?<![A-Z0-9])(?<v>[A-Z]{4}[0-9]{5})(?![A-Z0-9])",
@@ -980,7 +980,8 @@ public static class NclParser
             return [];
         }
 
-        var startLine = body[0].Line;
+        // Blank lines were removed from body, so a line's position in it is not
+        // its physical line: every output keeps the source line of its entry.
         var joined = string.Join('\n', body.Select(item => item.Value));
         var withoutMultilineComments = StripMultilineCommentsPreserveLines(joined);
         var output = new List<(string Value, int Line)>();
@@ -1008,7 +1009,7 @@ public static class NclParser
             executable = executable.Trim();
             if (executable.Length > 0)
             {
-                output.Add((executable, startLine + index));
+                output.Add((executable, body[index].Line));
             }
         }
 

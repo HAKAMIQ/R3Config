@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using R3Config.Mdl;
@@ -7,13 +8,35 @@ namespace R3Config.Svc;
 
 public static partial class NclPpuAddressDomainEvidenceCollector
 {
-    private const long MaxLogBytes = 64L * 1024 * 1024;
+    // The limit of every reader of RPCS3.log. The text is read line by line,
+    // so it bounds the time a log may cost, not the memory.
+    internal const long MaxLogBytes = 256L * 1024 * 1024;
     private const int ReadBufferChars = 8192;
+
+    // RPCS3 writes short lines. A longer one is no log, and would have to be
+    // held whole.
+    private const int MaxLineChars = 8 * 1024 * 1024;
+
+    // SHA-256 of the complete log, comparable with NclPpuEvidenceOrigin. Null
+    // when the log is above the evidence limit: no evidence is read from it.
+    public static string? HashLog(string logPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(logPath);
+        using var stream = new FileStream(
+            logPath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        return stream.Length > MaxLogBytes
+            ? null
+            : Convert.ToHexString(SHA256.HashData(stream));
+    }
 
     public static NclPpuDomainEvidenceResult CollectFile(
         string logPath,
         string serial,
-        string runKey)
+        string runKey,
+        string? appVersion = null)
     {
         if (string.IsNullOrWhiteSpace(logPath))
         {
@@ -53,41 +76,40 @@ public static partial class NclPpuAddressDomainEvidenceCollector
                     fullPath);
             }
 
-            using var reader = new StreamReader(
+            // Hashed while it is read: the digest is of the very bytes the
+            // evidence comes from, never of a second look at the file.
+            using var digest = SHA256.Create();
+            using var hashed = new CryptoStream(
                 stream,
+                digest,
+                CryptoStreamMode.Read);
+            using var reader = new StreamReader(
+                hashed,
                 Encoding.UTF8,
                 detectEncodingFromByteOrderMarks: true,
                 bufferSize: ReadBufferChars,
                 leaveOpen: false);
 
-            var text = new StringBuilder(
-                (int)Math.Min(stream.Length, 1024 * 1024));
-            var buffer = new char[ReadBufferChars];
-
-            while (true)
-            {
-                var read = reader.Read(buffer, 0, buffer.Length);
-                if (read == 0)
-                {
-                    break;
-                }
-
-                if ((long)text.Length + read > MaxLogBytes)
-                {
-                    return Failure(
-                        NclPpuDomainEvidenceCode.LogTooLarge,
-                        $"Expanded RPCS3 log text exceeds the {MaxLogBytes / (1024 * 1024)} MiB evidence limit.",
-                        fullPath);
-                }
-
-                text.Append(buffer, 0, read);
-            }
-
-            return CollectText(
-                text.ToString(),
+            var result = Collect(
+                reader,
                 serial,
                 runKey,
-                fullPath);
+                fullPath,
+                appVersion);
+            if (result.Code == NclPpuDomainEvidenceCode.LogTooLarge)
+            {
+                return result;
+            }
+
+            // An early answer (a malformed run key) leaves bytes unread, and
+            // the digest covers the whole file.
+            hashed.CopyTo(Stream.Null);
+            return result with
+            {
+                Origin = new NclPpuEvidenceOrigin(
+                    digest.Hash is { } hash ? Convert.ToHexString(hash) : null,
+                    result.Origin?.BootRecordSha256)
+            };
         }
         catch (Exception ex) when (
             ex is IOException or
@@ -105,9 +127,22 @@ public static partial class NclPpuAddressDomainEvidenceCollector
         string logText,
         string serial,
         string runKey,
-        string? sourcePath = null)
+        string? sourcePath = null,
+        string? appVersion = null)
     {
-        if (string.IsNullOrEmpty(logText) ||
+        using var reader = new StringReader(logText ?? string.Empty);
+        return Collect(reader, serial, runKey, sourcePath, appVersion);
+    }
+
+    private static NclPpuDomainEvidenceResult Collect(
+        TextReader reader,
+        string serial,
+        string runKey,
+        string? sourcePath,
+        string? appVersion)
+    {
+        var lines = new LineReader(reader);
+        if (!lines.TryRead(out var first) ||
             string.IsNullOrWhiteSpace(serial) ||
             string.IsNullOrWhiteSpace(runKey))
         {
@@ -157,49 +192,201 @@ public static partial class NclPpuAddressDomainEvidenceCollector
         }
 
         var targetHash = keyMatch.Groups["hash"].Value;
-        var lines = logText.Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Replace('\r', '\n')
-            .Split('\n');
-
-        var sessionStart = -1;
-        for (var index = 0; index < lines.Length; index++)
+        var scan = new BootScan(
+            normalizedSerial,
+            PatVer.Norm(appVersion),
+            canonicalRunKey,
+            targetHash,
+            sourcePath);
+        var line = first;
+        do
         {
-            var serialMatch = SerialLineRegex().Match(lines[index]);
-            if (serialMatch.Success &&
-                serialMatch.Groups["serial"].Value.Equals(
-                    normalizedSerial,
-                    StringComparison.OrdinalIgnoreCase))
+            scan.Feed(line);
+            if (lines.CharsRead > MaxLogBytes)
             {
-                sessionStart = index;
+                return Failure(
+                    NclPpuDomainEvidenceCode.LogTooLarge,
+                    $"Expanded RPCS3 log text exceeds the {MaxLogBytes / (1024 * 1024)} MiB evidence limit.",
+                    sourcePath);
             }
         }
+        while (lines.TryRead(out line));
 
-        if (sessionStart < 0)
+        return scan.Finish();
+    }
+
+    // Lines as StreamReader.ReadLine cuts them, with a limit on one line.
+    private sealed class LineReader(TextReader reader)
+    {
+        private readonly char[] _buffer = new char[ReadBufferChars];
+        private readonly StringBuilder _partial = new();
+        private int _at;
+        private int _end;
+        private bool _skipLineFeed;
+
+        public long CharsRead { get; private set; }
+
+        public bool TryRead(out string line)
         {
-            return Failure(
+            var started = false;
+            while (true)
+            {
+                if (_at == _end)
+                {
+                    _at = 0;
+                    _end = reader.Read(_buffer, 0, _buffer.Length);
+                    CharsRead += _end;
+                    if (_end == 0)
+                    {
+                        line = _partial.ToString();
+                        _partial.Clear();
+                        return started && line.Length > 0;
+                    }
+                }
+
+                if (_skipLineFeed)
+                {
+                    _skipLineFeed = false;
+                    if (_buffer[_at] == '\n')
+                    {
+                        _at++;
+                        continue;
+                    }
+                }
+
+                started = true;
+                var found = _buffer.AsSpan(_at, _end - _at).IndexOfAny('\r', '\n');
+                var length = found < 0 ? _end - _at : found;
+                if (_partial.Length + length > MaxLineChars)
+                {
+                    throw new InvalidDataException("The RPCS3 log contains a line that is too long.");
+                }
+
+                _partial.Append(_buffer, _at, length);
+                _at += length;
+                if (found >= 0)
+                {
+                    _skipLineFeed = _buffer[_at++] == '\r';
+                    line = _partial.ToString();
+                    _partial.Clear();
+                    return true;
+                }
+            }
+        }
+    }
+
+    // Every boot opens with SYS: Serial. The latest boot of this serial is
+    // the evidence, except that a boot whose logged APP_VER differs from
+    // the requested application version is another game version and never
+    // supplies evidence for this one, even when it shares the PPU hash.
+    // A boot without an APP_VER line keeps the serial-only behaviour.
+    // Only the boot being read and the last complete one are kept.
+    private sealed class BootScan(
+        string serial,
+        string? version,
+        string runKey,
+        string targetHash,
+        string? sourcePath)
+    {
+        private readonly List<SegmentEvidence> _pending = [];
+        private int _line;
+        private bool _serialSeen;
+        private bool _inBoot;
+        private bool _versionSeen;
+        private bool _sectionsSeen;
+        private byte[] _record = [];
+        private SegmentEvidence[]? _proven;
+        private NclPpuDomainEvidenceResult? _failure;
+        private NclPpuDomainEvidenceResult? _latest;
+
+        public void Feed(string line)
+        {
+            _line++;
+            var system = line.Contains("SYS:", StringComparison.OrdinalIgnoreCase);
+            if (system && SerialLineRegex().Match(line) is { Success: true } opened)
+            {
+                Close();
+                _inBoot = opened.Groups["serial"].Value.Equals(
+                    serial,
+                    StringComparison.OrdinalIgnoreCase);
+                _serialSeen |= _inBoot;
+                _versionSeen = false;
+                _sectionsSeen = false;
+                _pending.Clear();
+                _proven = null;
+                _failure = null;
+                _record = _inBoot ? NclBootRecord.Extend([], line) : [];
+                return;
+            }
+
+            if (!_inBoot)
+            {
+                return;
+            }
+
+            if (system && version is not null && !_versionSeen &&
+                VersionLineRegex().Match(line) is { Success: true } logged)
+            {
+                _versionSeen = true;
+                if (!PatVer.Equals(logged.Groups["version"].Value, version))
+                {
+                    _inBoot = false;
+                    return;
+                }
+            }
+
+            if (_failure is not null)
+            {
+                return;
+            }
+
+            // The record ends with the line that first proves the hash.
+            if (_proven is null)
+            {
+                _record = NclBootRecord.Extend(_record, line);
+            }
+
+            Evidence(line);
+        }
+
+        public NclPpuDomainEvidenceResult Finish()
+        {
+            Close();
+            return _latest ?? Failure(
                 NclPpuDomainEvidenceCode.SessionNotFound,
-                "The RPCS3 log contains no matching SYS: Serial session.",
+                _serialSeen
+                    ? "The RPCS3 log contains no SYS: Serial session of the requested APP_VER."
+                    : "The RPCS3 log contains no matching SYS: Serial session.",
                 sourcePath);
         }
 
-        var sessionEnd = lines.Length;
-        for (var index = sessionStart + 1; index < lines.Length; index++)
+        private void Close()
         {
-            if (SerialLineRegex().IsMatch(lines[index]))
+            if (!_inBoot)
             {
-                sessionEnd = index;
-                break;
+                return;
             }
+
+            _inBoot = false;
+            _latest = _failure ??
+                (_proven is null
+                    ? Failure(
+                        NclPpuDomainEvidenceCode.HashNotFound,
+                        "The newest matching RPCS3 serial session does not contain the requested PPU executable hash.",
+                        sourcePath)
+                    : BuildDomains(runKey, _proven, sourcePath) with
+                    {
+                        Origin = new NclPpuEvidenceOrigin(
+                            null,
+                            Convert.ToHexString(_record))
+                    });
         }
 
-        var pending = new List<SegmentEvidence>();
-        List<SegmentEvidence>? proven = null;
-        var moduleSectionListSeen = false;
+        private void Fail(NclPpuDomainEvidenceCode code, string error) =>
+            _failure = Failure(code, error, sourcePath);
 
-        for (var index = sessionStart + 1; index < sessionEnd; index++)
+        private void Evidence(string line)
         {
-            var line = lines[index];
-
             if (LooksLikePpuLoaderSegment(line))
             {
                 // Every RPCS3 loader entry point emits its complete
@@ -213,51 +400,23 @@ public static partial class NclPpuAddressDomainEvidenceCollector
                 // direct virtual-load overlay (PPUThread.cpp:4516) cannot
                 // bypass: ppu_load_overlay logs no completion marker of its
                 // own and never reaches sys_overlay.cpp:72 or :88.
-                if (moduleSectionListSeen)
+                if (_sectionsSeen)
                 {
-                    pending.Clear();
-                    moduleSectionListSeen = false;
+                    Discard();
                 }
 
-                if (!LooksLikePpuLoadSegment(line))
+                if (LooksLikePpuLoadSegment(line))
                 {
-                    continue;
+                    Segment(line);
                 }
 
-                var segmentMatch = PpuLoadSegmentRegex().Match(line);
-                if (!segmentMatch.Success ||
-                    !TryHex(
-                        segmentMatch.Groups["type"].Value,
-                        out var type) ||
-                    !TryHex(
-                        segmentMatch.Groups["vaddr"].Value,
-                        out var virtualAddress) ||
-                    !TryHex(
-                        segmentMatch.Groups["filesz"].Value,
-                        out var fileSize))
-                {
-                    return Failure(
-                        NclPpuDomainEvidenceCode.InvalidSegment,
-                        $"Malformed PPU PT_LOAD evidence at log line {index + 1}.",
-                        sourcePath);
-                }
-
-                if (type == 1 && fileSize > 0)
-                {
-                    pending.Add(
-                        new SegmentEvidence(
-                            virtualAddress,
-                            fileSize,
-                            index + 1));
-                }
-
-                continue;
+                return;
             }
 
             if (LooksLikePpuLoaderSection(line))
             {
-                moduleSectionListSeen = true;
-                continue;
+                _sectionsSeen = true;
+                return;
             }
 
             // PRX, overlay and embedded SPU modules log their own PT_LOAD
@@ -268,67 +427,78 @@ public static partial class NclPpuAddressDomainEvidenceCollector
             // executable hash cannot inherit another module's segments.
             if (LooksLikeForeignModuleBoundary(line))
             {
-                pending.Clear();
-                moduleSectionListSeen = false;
-                continue;
+                Discard();
+                return;
             }
 
             var hashMatch = PpuHashRegex().Match(line);
             if (!hashMatch.Success)
             {
-                continue;
+                return;
             }
 
-            var observedHash = hashMatch.Groups["hash"].Value;
-            if (!observedHash.Equals(
+            if (hashMatch.Groups["hash"].Value.Equals(
                     targetHash,
                     StringComparison.OrdinalIgnoreCase))
             {
-                pending.Clear();
-                moduleSectionListSeen = false;
-                continue;
+                Prove();
             }
 
-            if (proven is null)
+            Discard();
+        }
+
+        private void Discard()
+        {
+            _pending.Clear();
+            _sectionsSeen = false;
+        }
+
+        private void Segment(string line)
+        {
+            var match = PpuLoadSegmentRegex().Match(line);
+            if (!match.Success ||
+                !TryHex(match.Groups["type"].Value, out var type) ||
+                !TryHex(match.Groups["vaddr"].Value, out var virtualAddress) ||
+                !TryHex(match.Groups["filesz"].Value, out var fileSize))
             {
-                if (pending.Count == 0)
+                Fail(
+                    NclPpuDomainEvidenceCode.InvalidSegment,
+                    $"Malformed PPU PT_LOAD evidence at log line {_line}.");
+                return;
+            }
+
+            if (type == 1 && fileSize > 0)
+            {
+                _pending.Add(
+                    new SegmentEvidence(virtualAddress, fileSize, _line));
+            }
+        }
+
+        private void Prove()
+        {
+            if (_proven is null)
+            {
+                if (_pending.Count == 0)
                 {
-                    return Failure(
+                    Fail(
                         NclPpuDomainEvidenceCode.NoLoadSegments,
-                        "The target PPU hash was found without preceding file-backed PT_LOAD evidence.",
-                        sourcePath);
+                        "The target PPU hash was found without preceding file-backed PT_LOAD evidence.");
+                    return;
                 }
 
-                proven = [.. pending];
+                _proven = [.. _pending];
             }
-            else if (pending.Count > 0 &&
-                     !SameSegments(proven, pending))
+            else if (_pending.Count > 0 &&
+                     !SameSegments(_proven, _pending))
             {
                 // A second load of the same executable hash inside one
                 // session must reproduce the same file-backed layout. Picking
                 // either run would let log order decide the address domain.
-                return Failure(
+                Fail(
                     NclPpuDomainEvidenceCode.AmbiguousSegment,
-                    "The requested PPU hash appears more than once in the newest matching RPCS3 session with different PT_LOAD evidence.",
-                    sourcePath);
+                    "The requested PPU hash appears more than once in the newest matching RPCS3 session with different PT_LOAD evidence.");
             }
-
-            pending.Clear();
-            moduleSectionListSeen = false;
         }
-
-        if (proven is not null)
-        {
-            return BuildDomains(
-                canonicalRunKey,
-                proven,
-                sourcePath);
-        }
-
-        return Failure(
-            NclPpuDomainEvidenceCode.HashNotFound,
-            "The newest matching RPCS3 serial session does not contain the requested PPU executable hash.",
-            sourcePath);
     }
 
     private static NclPpuDomainEvidenceResult BuildDomains(
@@ -526,6 +696,13 @@ public static partial class NclPpuAddressDomainEvidenceCollector
         RegexOptions.CultureInvariant |
         RegexOptions.IgnoreCase)]
     private static partial Regex SerialLineRegex();
+
+    // The first APP_VER a boot logs.
+    [GeneratedRegex(
+        @"\bSYS:\s*Version:.*?\bAPP_VER=(?<version>[0-9][0-9.]*)",
+        RegexOptions.CultureInvariant |
+        RegexOptions.IgnoreCase)]
+    private static partial Regex VersionLineRegex();
 
     [GeneratedRegex(
         @"^(?:(?<serial>[A-Z0-9]{9})-)?PPU-(?<hash>[0-9a-f]{40})$",
