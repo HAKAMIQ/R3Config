@@ -21,6 +21,9 @@ public sealed class RecSyncSourceRowVm(
     public string LastSuccess { get; } = lastSuccess;
 
     public string Detail { get; } = detail;
+
+    // What a screen reader says for the row.
+    public override string ToString() => $"{Name}: {Status}";
 }
 
 public sealed class RecSyncChangeRowVm(RecSyncChange change) : VmBase
@@ -67,6 +70,9 @@ public sealed class RecSyncChangeRowVm(RecSyncChange change) : VmBase
             }
         }
     }
+
+    // What a screen reader says for the row.
+    public override string ToString() => $"{Serial} {Setting}: {OldValue} > {NewValue}";
 
     public string LinkAction => UiText.GetText(IsLinkRevealed ? "Link.Hide" : "Link.Show");
 

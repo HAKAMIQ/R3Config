@@ -134,7 +134,7 @@ public sealed partial class MainVm : VmBase
         }
         catch (Exception ex)
         {
-            UiDlg.Error(ex.Message, UiText.GetText("Patch.RemoveCanary"));
+            UiDlg.Error(FaultText.Of(ex), UiText.GetText("Patch.RemoveCanary"));
             Log(ex.Message);
         }
         finally

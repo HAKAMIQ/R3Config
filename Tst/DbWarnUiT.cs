@@ -120,6 +120,7 @@ internal static class DbWarnUiT
         }
         finally
         {
+            WindowA11y.Look(window);
             window.Close();
             try
             {

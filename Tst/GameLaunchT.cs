@@ -330,9 +330,14 @@ internal static class GameLaunchT
         env.Main.PlayCmd.Execute(null);
         Assert(env.Launches.Count == 2, "A running RPCS3 blocks a second one at the click.");
 
-        var window = File.ReadAllText(Path.Combine(FindRepo(), "App", "Main.xaml"));
-        Assert(window.Contains("{Binding PlayCmd}", StringComparison.Ordinal) && window.Contains("App.DiscoveryButton", StringComparison.Ordinal),
-            "The main window shows both buttons.");
+        // Play sits in the game identity card, not in the shell header: the owner
+        // asked why a game button floated above the whole window (2026-12-23), so
+        // it moved next to the game it starts. Discovery stays in the shell.
+        var repo = FindRepo();
+        var window = File.ReadAllText(Path.Combine(repo, "App", "Main.xaml"));
+        var card = File.ReadAllText(Path.Combine(repo, "App", "Ctrl", "GameIdentityTemplate.xaml"));
+        Assert(card.Contains("{Binding PlayCmd}", StringComparison.Ordinal) && window.Contains("App.DiscoveryButton", StringComparison.Ordinal),
+            "Play belongs to the game card and discovery to the main window.");
     }
 
     private static void DiscoveryHostUsesTheSameChecks(string root)

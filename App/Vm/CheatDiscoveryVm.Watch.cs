@@ -18,7 +18,6 @@ internal sealed partial class CheatDiscoveryVm
     private const int MaxWatched = 64;
 
     private bool _forWatch;
-    private (int ProcessId, int Port)? _watchBoot;
     private IWriterWatch? _watch;
     private WriterWatchProgress? _watching;
     private PpuStoreCandidate[] _watchSet = [];
@@ -27,6 +26,12 @@ internal sealed partial class CheatDiscoveryVm
     private string _verifyStatus = string.Empty;
 
     public AsyncCmd VerifyCmd { get; private set; } = null!;
+
+    // Off in this version: on 2026-12-23 the check left a real game (Unreal
+    // Tournament 3) standing still until RPCS3 was closed. The cause is not
+    // proved, so the window offers neither the option nor the button. Without
+    // the option no game starts with a debugger port.
+    public static bool WatchOffered => false;
 
     // Chosen before the game starts.
     public bool ForWatch { get => _forWatch; set => Set(ref _forWatch, value); }
@@ -46,12 +51,12 @@ internal sealed partial class CheatDiscoveryVm
         CanStart() && WatchReady && _step is not null && Selected is not null && _image is not null && _watchSet.Length > 0 &&
         _step.Result.Format.Width is 1 or 2 or 4 or 8;
 
-    // Called when the connection is made: only the process this window started
+    // Called when the connection is made: only the process the program started
     // for the check has the GDB server on the known port.
-    private void ConnectWatch(int? processId)
+    private void ConnectWatch(GuestBootIdentity running)
     {
         EndWatch();
-        if (_watchBoot is { } boot && boot.ProcessId == processId && _live?.Watch(boot.Port) is { } watch)
+        if (_live?.Keep.Watch is { } boot && boot.IsOf(running) && _live.Watch(boot.Port) is { } watch)
         {
             _watch = watch;
         }

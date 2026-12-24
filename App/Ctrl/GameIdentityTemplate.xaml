@@ -1,10 +1,14 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:lang="clr-namespace:R3Config.Lang">
 
     <!-- Selected-game identity header (Fluent 2): an icon tile, the game title
          in its own content direction anchored to the interface start edge, and
          the serial/version as technical chips. The combined SelGame string is
-         the accessible name. Readiness state stays inside the patch surfaces. -->
+         the accessible name. Readiness state stays inside the patch surfaces.
+         Play sits here, on the trailing edge, because starting a game is a
+         property of the selected game: it reads "this game -> play it". It was
+         in the title bar until the owner moved it on 2026-12-23. -->
     <DataTemplate x:Key="GameIdentity">
         <Border Style="{StaticResource GameHeaderCard}"
                 HorizontalAlignment="Stretch"
@@ -20,6 +24,8 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="12" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <Border Grid.Column="0"
@@ -64,6 +70,18 @@
                         </Border>
                     </StackPanel>
                 </StackPanel>
+
+                <Button x:Name="GameIdentityPlay"
+                        Grid.Column="4"
+                        Height="32"
+                        Padding="{StaticResource Button.Padding.Compact}"
+                        Style="{StaticResource FluentButton.Primary}"
+                        Content="{lang:TextExt Key=Play.Action}"
+                        Command="{Binding PlayCmd}"
+                        ToolTip="{lang:TextExt Key=Play.Tip}"
+                        AutomationProperties.AutomationId="App.PlayButton"
+                        AutomationProperties.Name="{lang:TextExt Key=Play.Action}"
+                        VerticalAlignment="Center" />
             </Grid>
         </Border>
     </DataTemplate>

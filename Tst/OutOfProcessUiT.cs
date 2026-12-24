@@ -50,11 +50,10 @@ public static partial class OutOfProcessUiT
         var importedBefore = File.ReadAllText(importedPath, Encoding.UTF8);
 
         var exe = LocateApp();
-        using var appData = new TempAppData(Path.Combine(root, "appdata"));
 
         // Canary is actionable only after the one-time local PPU capture
         // (docs/Arch/README.md). The fixture records that completed capture
-        // for this temporary install; TempAppData restores the real store.
+        // for this temporary install, in the test folder of TestUserFolder.
         var logPath = Path.Combine(env.Install.RootPath, "RPCS3.log");
         var logFingerprint = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(logPath)));
         var captured = DateTime.UtcNow;
@@ -73,7 +72,6 @@ public static partial class OutOfProcessUiT
             UseShellExecute = false,
             WorkingDirectory = Path.GetDirectoryName(exe)!
         };
-        psi.Environment["APPDATA"] = appData.Path;
         using var process = Process.Start(psi) ?? throw new InvalidOperationException("R3Config.exe did not start.");
         var started = DateTimeOffset.Now;
         Exception? failure = null;
@@ -422,6 +420,21 @@ public static partial class OutOfProcessUiT
                 $"Toggling the theme switch did not change the rendered theme ({luminance[0]:0} -> {luminance[1]:0}).");
     }
 
+    // Names the program that took the focus, so a person at the keyboard is told
+    // apart from a fault of R3Config.
+    private static string Owner(int id)
+    {
+        try
+        {
+            using var other = Process.GetProcessById(id);
+            return $"{other.ProcessName} ({id})";
+        }
+        catch (ArgumentException)
+        {
+            return $"a closed process ({id})";
+        }
+    }
+
     // Real keyboard traversal of the main window. Every Tab stop must stay in
     // R3Config, be enabled, on screen and named for assistive technology; the
     // traversal must reach the RPCS3 path and Analyze actions; and Shift+Tab
@@ -440,7 +453,7 @@ public static partial class OutOfProcessUiT
             var focused = AutomationElement.FocusedElement;
             var current = focused.Current;
             if (current.ProcessId != process.Id)
-                throw new InvalidOperationException($"Tab moved keyboard focus out of R3Config after {press + 1} presses.");
+                throw new InvalidOperationException($"Tab moved keyboard focus out of R3Config after {press + 1} presses, to {Owner(current.ProcessId)}.");
 
             var bounds = current.BoundingRectangle;
             if (!current.IsEnabled || current.IsOffscreen || bounds.IsEmpty ||
@@ -674,51 +687,4 @@ public static partial class OutOfProcessUiT
         }
     }
     private static int CountOccurrences(string text, string value) { var count = 0; var at = 0; while ((at = text.IndexOf(value, at, StringComparison.Ordinal)) >= 0) { count++; at += value.Length; } return count; }
-
-    // The launched app resolves its settings through the Windows known-folder
-    // API, which ignores the APPDATA/LOCALAPPDATA environment variables. The
-    // real %LOCALAPPDATA%\R3Config and %APPDATA%\R3Config files are therefore
-    // captured byte-for-byte before launch and restored afterwards; files the
-    // run created are removed, so the user's own settings are never changed.
-    private sealed class TempAppData : IDisposable
-    {
-        private readonly Dictionary<string, byte[]?> _snapshot = new(StringComparer.OrdinalIgnoreCase);
-        private readonly string[] _roots =
-        [
-            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "R3Config"),
-            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "R3Config")
-        ];
-
-        public TempAppData(string path)
-        {
-            Path = path;
-            Directory.CreateDirectory(path);
-            foreach (var file in _roots.Where(Directory.Exists)
-                         .SelectMany(root => Directory.EnumerateFiles(root, "*", SearchOption.TopDirectoryOnly)))
-            {
-                _snapshot[file] = File.ReadAllBytes(file);
-            }
-        }
-
-        public string Path { get; }
-
-        public void Dispose()
-        {
-            foreach (var file in _roots.Where(Directory.Exists)
-                         .SelectMany(root => Directory.EnumerateFiles(root, "*", SearchOption.TopDirectoryOnly))
-                         .Where(file => !_snapshot.ContainsKey(file))
-                         .ToArray())
-            {
-                File.Delete(file);
-            }
-
-            foreach (var (file, bytes) in _snapshot)
-            {
-                if (bytes is not null && (!File.Exists(file) || !File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes)))
-                {
-                    File.WriteAllBytes(file, bytes);
-                }
-            }
-        }
-    }
 }

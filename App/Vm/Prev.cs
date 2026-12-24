@@ -115,7 +115,7 @@ public sealed class PatPrev : VmBase
 
     public string OfclEmptyText => TextFragments.PlainText(OfclEmptyTextFragments);
 
-    public IReadOnlyList<TextFragment> OfclEmptyTextFragments => SectionEmptyText(
+    public IReadOnlyList<TextFragment> OfclEmptyTextFragments => Unknown ?? SectionEmptyText(
         _matches.Where(IsOfficial).Where(IsAttributable),
         "Patch.Empty.Official.None",
         "Patch.Empty.OtherVersions",
@@ -125,7 +125,7 @@ public sealed class PatPrev : VmBase
 
     public string CanEmptyText => TextFragments.PlainText(CanEmptyTextFragments);
 
-    public IReadOnlyList<TextFragment> CanEmptyTextFragments => SectionEmptyText(
+    public IReadOnlyList<TextFragment> CanEmptyTextFragments => Unknown ?? SectionEmptyText(
         _matches.Where(match => match.Patch.Class == PatClass.Canary),
         "Patch.Empty.Canary.None",
         "Patch.Empty.OtherVersions",
@@ -151,7 +151,7 @@ public sealed class PatPrev : VmBase
 
     public string ChtEmptyText => TextFragments.PlainText(ChtEmptyTextFragments);
 
-    public IReadOnlyList<TextFragment> ChtEmptyTextFragments => SectionEmptyText(
+    public IReadOnlyList<TextFragment> ChtEmptyTextFragments => Unknown ?? SectionEmptyText(
         _matches.Where(match => match.Patch.Source is PatSrc.Artemis or PatSrc.ManagedArtemis),
         "Patch.Empty.Artemis.None",
         "Patch.Empty.Artemis.OtherVersions",
@@ -857,6 +857,11 @@ public sealed class PatPrev : VmBase
                match.Status == MatStat.Match;
     }
 
+    // Before the analysis, and when a patch file cannot be read, nothing is known
+    // about the game: "no codes for this game" would be a wrong answer.
+    private IReadOnlyList<TextFragment>? Unknown =>
+        (_state is PatSurf.NoAnlz or PatSurf.Error) ? [new TextFragment(EmptyTxt)] : null;
+
     private static IReadOnlyList<TextFragment> SectionEmptyText(
         IEnumerable<PatMatch> source,
         string noneKey,
@@ -915,6 +920,9 @@ public sealed class PatPrev : VmBase
 
 public sealed class TgtGrpVm : VmBase
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => ArtemisHeader;
+
     private readonly MatStat _status;
     private readonly string _title;
     private readonly string? _instVer;

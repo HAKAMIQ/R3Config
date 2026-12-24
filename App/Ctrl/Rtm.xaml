@@ -15,15 +15,6 @@
                 <ResourceDictionary Source="RecommendationStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
-            <!-- Every ItemsControl here only lays out rows. WPF makes an
-                 ItemsControl a Tab stop by default, an unnamed stop a screen
-                 reader cannot announce; the buttons and Details toggles inside
-                 stay reachable. -->
-            <Style TargetType="{x:Type ItemsControl}">
-                <Setter Property="Focusable"
-                        Value="False" />
-            </Style>
-
             <!-- One evidence fact: label, technical value or localized text, weaker-than-known state. -->
             <DataTemplate x:Key="RuntimeFactTemplate">
                 <Grid Margin="0,3,0,0"

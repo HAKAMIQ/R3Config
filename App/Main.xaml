@@ -127,18 +127,10 @@
                                 Orientation="Horizontal"
                                 HorizontalAlignment="Right"
                                 Panel.ZIndex="20">
-                        <Button x:Name="PlayButton"
-                                Height="30"
-                                Padding="{StaticResource Button.Padding.Compact}"
-                                Margin="0,5,8,5"
-                                Style="{StaticResource FluentButton.Toolbar}"
-                                Content="{lang:TextExt Key=Play.Action}"
-                                Command="{Binding PlayCmd}"
-                                ToolTip="{lang:TextExt Key=Play.Tip}"
-                                ToolTipService.Placement="Bottom"
-                                AutomationProperties.AutomationId="App.PlayButton"
-                                VerticalAlignment="Center"
-                                shell:WindowChrome.IsHitTestVisibleInChrome="True" />
+                        <!-- Play is not here: starting a game belongs to the selected
+                             game, so it sits in its identity card (Ctrl/GameIdentityTemplate.xaml),
+                             by the owner's decision of 2026-12-23. Cheat discovery stays
+                             in the chrome because it opens a tool window, not a game. -->
                         <Button x:Name="DiscoveryButton"
                                 Height="30"
                                 Padding="{StaticResource Button.Padding.Compact}"
@@ -553,20 +545,25 @@
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
+                                <!-- An empty state is centred, icon and words alike: it
+                                     is the only thing in an otherwise empty panel, so a
+                                     reading edge has nothing to align against. "Left"
+                                     meant the leading edge, which put all three hard
+                                     against the right in Arabic (owner, 2026-12-24). -->
                                 <TextBlock Grid.Row="0"
                                            Text="&#xE7FC;"
                                            Style="{StaticResource EmptyStateGlyph}"
-                                           HorizontalAlignment="Left" />
+                                           HorizontalAlignment="Center" />
 
                                 <TextBlock Grid.Row="1"
                                            Text="{lang:TextExt Key=Shell.NoGameTitle}"
                                            Style="{StaticResource Type.Title}"
-                                           TextAlignment="Left" />
+                                           TextAlignment="Center" />
 
                                 <TextBlock Grid.Row="3"
                                            Text="{lang:TextExt Key=Shell.NoGameHint}"
                                            Style="{StaticResource SectionCaptionText}"
-                                           TextAlignment="Left" />
+                                           TextAlignment="Center" />
                             </Grid>
                         </Border>
                     </Grid>

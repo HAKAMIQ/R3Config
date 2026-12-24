@@ -30,6 +30,10 @@ internal static class CheatDiscoveryUiT
             Check(dialog.FlowDirection == (rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight), language + ": window direction");
             var advanced = Find<Expander>(dialog, "Advanced");
             Check(!advanced.IsExpanded, language + ": technical details start closed.");
+            // The check while playing froze a real game, so this version shows no way to it.
+            Check(!CheatDiscoveryVm.WatchOffered && !vm.ForWatch &&
+                  !Descendants<FrameworkElement>(dialog).Any(item => AutomationProperties.GetAutomationId(item) is "Discovery.ForWatch" or "Discovery.VerifyWriter"),
+                language + ": the check while playing is not offered.");
             Shoot("simple");
             advanced.IsExpanded = true;
             Drain(dialog.Dispatcher);
@@ -86,11 +90,32 @@ internal static class CheatDiscoveryUiT
 
             var content = (FrameworkElement)dialog.Content;
             var texts = Descendants<TextBlock>(content).Where(text => text.IsVisible && text.Text.Length > 0).ToArray();
-            Check(texts.Any(text => text.Text == vm.Status) && texts.Any(text => text.Text == vm.SnapshotStatus) &&
-                  texts.Any(text => text.Text == vm.EvidenceDetail) && texts.Any(text => text.Text == vm.Coverage) &&
-                  texts.Any(text => text.Text == vm.Excluded) && vm.Coverage.Length > 0 && texts.All(text => !text.Text.Contains("Discovery.", StringComparison.Ordinal)),
-                language + ": status, snapshot and evidence are shown and every text is translated.");
+            // What the search did stays on screen; what it cannot reach moved
+            // behind the circled "i" on the step's title on 2026-12-24. Unlike
+            // the expander it replaced, its body is built while it is closed, so
+            // the text is reachable by a screen reader and by this test without
+            // opening anything; the press below proves the button itself works.
+            var help = Find<Button>(dialog, "Help.Info");
+            var helpBody = Find<StackPanel>(dialog, "Help");
+            Check(!helpBody.IsVisible, language + ": the explanation is closed until it is asked for.");
+            Click(help);
+            Drain(dialog.Dispatcher);
+            Check(helpBody.IsVisible, language + ": the circled i opens the explanation.");
+            var folded = Descendants<TextBlock>(content).Where(text => text.Text.Length > 0).ToArray();
+            Check(texts.Any(text => text.Text == vm.Status), language + ": the status line is shown.");
+            Check(texts.Any(text => text.Text == vm.SnapshotStatus), language + ": the snapshot line is shown.");
+            Check(texts.Any(text => text.Text == vm.EvidenceDetail), language + ": the evidence detail is shown.");
+            Check(vm.Coverage.Length > 0 && texts.Any(text => text.Text == vm.Coverage), language + ": how far the scan reached is shown.");
+            Check(folded.Any(text => text.Text == vm.Excluded), language + ": what the scan cannot reach is in the window.");
+            Check(folded.All(text => !text.Text.Contains("Discovery.", StringComparison.Ordinal)), language + ": every text is translated.");
+            Click(help);
+            Drain(dialog.Dispatcher);
+            Check(!helpBody.IsVisible, language + ": pressing the circled i again closes it.");
             Check(texts.All(text => text.ActualWidth <= content.ActualWidth), language + ": no text is wider than the window.");
+
+            WindowA11y.Look(dialog);
+            var order = WindowA11y.OutOfOrder(content);
+            Check(order.Count == 0, $"{language}: the Tab key follows the reading order: {string.Join(" ", order)}");
 
             ((ScrollViewer)content).ScrollToTop();
             Shoot("top");
@@ -151,7 +176,9 @@ internal static class CheatDiscoveryUiT
             Stage(DiscoveryGameState.Choose, "reloaded");
             Check(games.SelectedIndex == 1 && Equals(games.SelectionBoxItem, world.Vm.SelectedGame), $"{language}: the chosen game stays shown after a reload: '{games.SelectionBoxItem}' ({games.SelectedIndex}).");
             games.SelectedIndex = 0;
-            Press(dialog, world.Vm, "Launch");            Check(world.Launches.SequenceEqual([DiscoveryLaunchT.Wanted]) && !Find<Button>(dialog, "Launch").IsEnabled && !games.IsEnabled,
+            WindowA11y.Look(dialog);
+            Press(dialog, world.Vm, "Launch");
+            Check(world.Launches.SequenceEqual([DiscoveryLaunchT.Wanted]) && !Find<Button>(dialog, "Launch").IsEnabled && !games.IsEnabled,
                 language + ": one press starts one game.");
             world.Start(DiscoveryLaunchT.Emulator);
             world.Log(string.Empty);
@@ -162,7 +189,15 @@ internal static class CheatDiscoveryUiT
             Check(!System.Text.RegularExpressions.Regex.IsMatch(world.Vm.GameStatus, @"\w+, \d"), $"{language}: serial and version are not two neighbouring left-to-right words: {world.Vm.GameStatus}");
             Check(Find<Button>(dialog, "Connect") is { IsVisible: true, IsEnabled: true } && !world.Vm.Connected, language + ": the connection waits for the user.");
             Press(dialog, world.Vm, "Connect");
-            Check(world.Vm.Connected && !Find<Button>(dialog, "Launch").IsVisible && Find<Button>(dialog, "First").IsEnabled, language + ": connected after consent.");
+            Check(world.Vm.Connected && Find<Button>(dialog, "First").IsEnabled, language + ": connected after consent.");
+            // The launcher used to vanish once a game was seen, which read as
+            // "this window cannot start a game" (owner, 2026-12-23). It now
+            // stays, disabled, and says why.
+            Check(Find<Button>(dialog, "Launch") is { IsVisible: true, IsEnabled: false },
+                language + ": the launcher stays on screen, disabled, after connecting.");
+            var why = Find<TextBlock>(dialog, "LaunchHint");
+            Check(why.IsVisible && why.Text.Length > 0 && why.Text == world.Vm.LaunchHint,
+                $"{language}: the launcher says why it is off: '{why.Text}'.");
         }
         finally
         {
@@ -213,15 +248,25 @@ internal static class CheatDiscoveryUiT
             Press(dialog, vm, "Next");
             var instructions = Find<ListBox>(dialog, "Instructions");
             var draft = Find<TextBox>(dialog, "Draft");
+            // Why one instruction was chosen moved behind the circled "i" on
+            // the instruction list on 2026-12-24: the result stays plain and the
+            // reasoning waits in the button. Its body is built while closed, so
+            // the text below is read without opening it.
+            var reasoning = Find<StackPanel>(dialog, "Reasoning");
+            Check(!reasoning.IsVisible, language + ": the reasoning is closed until it is asked for.");
             Check(Find<ListBox>(dialog, "Candidates").Items.Count == 1 && instructions.Items.Count == 1 && instructions.SelectedItem is not null &&
                   draft.IsReadOnly && draft.Text.Contains("be32", StringComparison.Ordinal) && Find<TextBlock>(dialog, "DraftStatus").Text == vm.DraftStatus &&
                   vm.DraftStatus.Length > 0 && Find<TextBlock>(dialog, "InstructionDetail").Text == vm.InstructionDetail && vm.InstructionDetail.Length > 0 &&
                   Find<TextBlock>(dialog, "AnalysisStatus").Text == vm.AnalysisStatus && Find<Button>(dialog, "Analyze").IsEnabled,
                 $"{language}: one address leads by itself to its instruction, the reasons and a read-only draft ({instructions.Items.Count}).");
+            Click(Find<Button>(dialog, "Reasoning.Info"));
+            Drain(dialog.Dispatcher);
+            Check(reasoning.IsVisible, language + ": the circled i opens the reasoning.");
             var row = Descendants<TextBlock>(instructions).Single(text => text.Text.Length > 0);
             Check(row.Text.StartsWith("0x", StringComparison.Ordinal) && row.FlowDirection == FlowDirection.LeftToRight &&
                   draft.FlowDirection == FlowDirection.LeftToRight && instructions.FlowDirection == FlowDirection.LeftToRight,
                 $"{language}: instructions and the draft read left to right: {row.Text}.");
+            WindowA11y.Look(dialog);
             var content = (FrameworkElement)dialog.Content;
             Check(Descendants<TextBlock>(content).Where(text => text.IsVisible && text.Text.Length > 0).All(text => text.ActualWidth <= content.ActualWidth &&
                   !text.Text.Contains("Discovery.", StringComparison.Ordinal)), language + ": the analysis texts fit and are translated.");
@@ -317,6 +362,11 @@ internal static class CheatDiscoveryUiT
 
     private static T Find<T>(DependencyObject root, string key) where T : FrameworkElement =>
         Descendants<T>(root).Single(item => AutomationProperties.GetAutomationId(item) == "Discovery." + key);
+
+    // A real click, not the command behind it: the circled "i" carries no
+    // command, it handles Click, so only the event proves the button works.
+    private static void Click(Button button) =>
+        button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
 
     // The content over its window background; a right-to-left view is drawn
     // mirrored by RenderTargetBitmap, so it is flipped back.

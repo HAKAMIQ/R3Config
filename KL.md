@@ -1,4 +1,4 @@
-# Known Limitations — 0.1.1
+# Known Limitations — 1.0.0
 
 - Supports Windows 10 and Windows 11 x64 only.
 - Canary data is bundled locally and does not update automatically. Recommendations

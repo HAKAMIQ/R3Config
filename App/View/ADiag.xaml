@@ -120,13 +120,24 @@
                             Grid.Column="2"
                             MinWidth="0">
 
+                    <!-- The control is only as wide as its digits, so the frame owns the tooltip. -->
                     <Border MinHeight="32"
                             Style="{StaticResource R3ValuePill}"
                             FlowDirection="LeftToRight"
                             ToolTip="{Binding Advanced.CatVer}">
 
-                        <TextBlock Text="{Binding Advanced.CatVer}"
-                                   Style="{StaticResource R3TechnicalValueText}" />
+                        <!-- The recommendation database version. FontSize stays 12
+                             rather than the style's 13 so the pill keeps the size
+                             it had; the frame above forces LeftToRight, so the
+                             build string never reorders in Arabic. -->
+                        <TextBlock AutomationProperties.AutomationId="Advanced.CatalogVersion"
+                                   AutomationProperties.HelpText="{Binding Advanced.CatVer}"
+                                   Text="{Binding Advanced.CatVer}"
+                                   Style="{StaticResource Type.Technical}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource Text.Primary}"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
                     </Border>
 
                     <TextBlock Text="{Binding RecStat}"

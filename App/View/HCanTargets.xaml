@@ -132,6 +132,7 @@
                 <DataGrid Grid.Row="2"
                           Style="{StaticResource FluentDataGrid}"
                           ItemsSource="{Binding HCanary.Games}"
+                          AutomationProperties.Name="{lang:TextExt Key=HCanary.Targets.Title}"
                           SelectedItem="{Binding HCanary.GameTgt}"
                           AutoGenerateColumns="False"
                           CanUserAddRows="False"

@@ -79,6 +79,9 @@ public sealed class GameVm : VmBase
 
     public string Title { get; }
 
+    // What a screen reader says for the row.
+    public override string ToString() => $"{Title} ({Serial})";
+
     public bool InR3 { get; }
 
     public Rpcs3CompatibilityEntry? Compatibility { get; }

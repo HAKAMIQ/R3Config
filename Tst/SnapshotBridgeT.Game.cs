@@ -294,6 +294,15 @@ internal sealed class SyntheticGame
 
     public void WriteCode(uint address, uint word) => Put(_code, (int)(address - CodeStart), word);
 
+    // More pointers from the module to the player object.
+    public void AddRoots(int count)
+    {
+        for (var at = 0; at < count; at++)
+        {
+            Put(_module, 0x200 + (at * 4), Heap + 0x100);
+        }
+    }
+
     // Shooting through the game's own code: lwz r3,0x10(r9); addi r3,r3,-1;
     // stw r3,0x10(r9). A patched word changes what happens.
     public void ShootByCode()

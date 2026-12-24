@@ -131,6 +131,11 @@
            TargetType="{x:Type TextBlock}"
            BasedOn="{StaticResource Type.Caption}" />
 
+    <!-- Every empty state in the application reads through this style. It is
+         centred, not aligned to the reading edge: an empty panel holds nothing
+         for the words to line up against, so the leading edge pinned them hard
+         against the right of a large blank box in Arabic (owner, 2026-12-24).
+         Four styles inherit it and all four are used only for empty states. -->
     <Style x:Key="ArabicEmptyStateText"
            TargetType="{x:Type TextBlock}"
            BasedOn="{StaticResource Type.Body}">
@@ -141,7 +146,7 @@
         <Setter Property="VerticalAlignment"
                 Value="Center" />
         <Setter Property="TextAlignment"
-                Value="{DynamicResource App.TextAlignment}" />
+                Value="Center" />
         <Setter Property="TextWrapping"
                 Value="Wrap" />
         <Setter Property="TextTrimming"

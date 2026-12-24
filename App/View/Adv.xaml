@@ -149,15 +149,16 @@
                              Language="{DynamicResource App.XmlLanguage}">
 
                         <ListBoxItem MinHeight="32"
+                                     AutomationProperties.Name="{lang:TextExt Key=HCanary.Title}"
                                      FlowDirection="{DynamicResource App.FlowDirection}"
                                      HorizontalContentAlignment="Stretch"
                                      VerticalContentAlignment="Center">
 
-                            <Grid>
+                            <Grid HorizontalAlignment="Center">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
                                 <TextBlock Grid.Column="0"
@@ -166,21 +167,21 @@
 
                                 <TextBlock Grid.Column="2"
                                            Text="{lang:TextExt Key=HCanary.Title}"
-                                           Style="{StaticResource AdvLocalizedRowTitleText}"
-                                           TextTrimming="CharacterEllipsis" />
+                                           Style="{StaticResource AdvNavSectionTitleText}" />
                             </Grid>
                         </ListBoxItem>
 
                         <ListBoxItem MinHeight="32"
+                                     AutomationProperties.Name="{lang:TextExt Key=Adv.Recovery}"
                                      FlowDirection="{DynamicResource App.FlowDirection}"
                                      HorizontalContentAlignment="Stretch"
                                      VerticalContentAlignment="Center">
 
-                            <Grid>
+                            <Grid HorizontalAlignment="Center">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
                                 <TextBlock Grid.Column="0"
@@ -189,21 +190,21 @@
 
                                 <TextBlock Grid.Column="2"
                                            Text="{lang:TextExt Key=Adv.Recovery}"
-                                           Style="{StaticResource AdvLocalizedRowTitleText}"
-                                           TextTrimming="CharacterEllipsis" />
+                                           Style="{StaticResource AdvNavSectionTitleText}" />
                             </Grid>
                         </ListBoxItem>
 
                         <ListBoxItem MinHeight="32"
+                                     AutomationProperties.Name="{lang:TextExt Key=Adv.Diagnostics}"
                                      FlowDirection="{DynamicResource App.FlowDirection}"
                                      HorizontalContentAlignment="Stretch"
                                      VerticalContentAlignment="Center">
 
-                            <Grid>
+                            <Grid HorizontalAlignment="Center">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
                                 <TextBlock Grid.Column="0"
@@ -212,21 +213,21 @@
 
                                 <TextBlock Grid.Column="2"
                                            Text="{lang:TextExt Key=Adv.Diagnostics}"
-                                           Style="{StaticResource AdvLocalizedRowTitleText}"
-                                           TextTrimming="CharacterEllipsis" />
+                                           Style="{StaticResource AdvNavSectionTitleText}" />
                             </Grid>
                         </ListBoxItem>
 
                         <ListBoxItem MinHeight="32"
+                                     AutomationProperties.Name="{lang:TextExt Key=Adv.RecSync}"
                                      FlowDirection="{DynamicResource App.FlowDirection}"
                                      HorizontalContentAlignment="Stretch"
                                      VerticalContentAlignment="Center">
 
-                            <Grid>
+                            <Grid HorizontalAlignment="Center">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
                                 <TextBlock Grid.Column="0"
@@ -235,8 +236,7 @@
 
                                 <TextBlock Grid.Column="2"
                                            Text="{lang:TextExt Key=Adv.RecSync}"
-                                           Style="{StaticResource AdvLocalizedRowTitleText}"
-                                           TextTrimming="CharacterEllipsis" />
+                                           Style="{StaticResource AdvNavSectionTitleText}" />
                             </Grid>
                         </ListBoxItem>
 

@@ -86,6 +86,7 @@
               FlowDirection="{DynamicResource App.FlowDirection}">
 
             <DataGrid ItemsSource="{Binding Advanced.Backups}"
+                      AutomationProperties.Name="{lang:TextExt Key=Adv.Backups}"
                       SelectedItem="{Binding Advanced.SelBkp, Mode=TwoWay}"
                       IsReadOnly="True"
                       AutoGenerateColumns="False"
@@ -113,6 +114,16 @@
                         </Style.Triggers>
                     </Style>
                 </DataGrid.Style>
+
+                <!-- What a screen reader says for the row. -->
+                <DataGrid.RowStyle>
+                    <Style TargetType="{x:Type DataGridRow}"
+                           BasedOn="{StaticResource FluentDataGridRow}">
+                        <Setter Property="AutomationProperties.Name"
+                                Value="{Binding MadeAt,
+                                                Converter={StaticResource UiDateConverter}}" />
+                    </Style>
+                </DataGrid.RowStyle>
 
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="{lang:TextExt Key=Adv.Date}"

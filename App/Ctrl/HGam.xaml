@@ -122,6 +122,7 @@
                             ClipToBounds="True">
 
                         <ListBox x:Name="GameSelectionList"
+                                 AutomationProperties.Name="{lang:TextExt Key=Games.Title}"
                                  ItemsSource="{Binding Source={StaticResource HCanGameSelectionView}}"
                                  SelectedItem="{Binding GameList.SelGame,
                                                         Mode=TwoWay,

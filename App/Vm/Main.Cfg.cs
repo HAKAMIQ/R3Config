@@ -83,7 +83,7 @@ public sealed partial class MainVm : VmBase
         }
         catch (Exception ex)
         {
-            UiDlg.Error(ex.Message, UiText.GetText("Dialog.FailApply"));
+            UiDlg.Error(FaultText.Of(ex), UiText.GetText("Dialog.FailApply"));
             Log(UiText.Fmt("Msg.ApplyFailed", ex.Message));
         }
         finally
@@ -150,7 +150,7 @@ public sealed partial class MainVm : VmBase
         }
         catch (Exception ex)
         {
-            UiDlg.Error(ex.Message, UiText.GetText("Dialog.FailRemoveWikiSettings"));
+            UiDlg.Error(FaultText.Of(ex), UiText.GetText("Dialog.FailRemoveWikiSettings"));
             Log(UiText.Fmt("Msg.RemoveWikiSettingsFailed", ex.Message));
         }
         finally

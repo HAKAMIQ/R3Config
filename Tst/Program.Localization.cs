@@ -164,7 +164,7 @@ internal static partial class Program
             ["Games.LibraryPathRequired"] = ("حدد مسار محاكي RPCS3 لعرض مكتبة الألعاب.", "Select the RPCS3 emulator path to display the game library."),
             ["Games.LibraryScanning"] = ("يتم الآن فحص مكتبة ألعاب RPCS3...", "Scanning the RPCS3 game library..."),
             ["Games.LibraryScanFailed"] = ("تعذر فحص مكتبة ألعاب RPCS3. تحقق من مسار المحاكي ثم أعد المحاولة.", "Could not scan the RPCS3 game library. Check the emulator path and try again."),
-            ["Games.EmptyInstalled"] = ("لم يتم العثور على ألعاب في مكتبة ألعاب RPCS3.", "No games were found in the RPCS3 game library."),
+            ["Games.EmptyInstalled"] = ("لا توجد ألعاب في مكتبة RPCS3. أضف مجلد ألعابك من RPCS3 (Add Games)، ثم اضغط \"تحليل بيانات RPCS3\".", "The RPCS3 library has no games. Add your games folder in RPCS3 (Add Games), then press \"Analyze RPCS3 data\"."),
             ["Btn.BrowseTip"] = ("حدد ملف تشغيل محاكي RPCS3 (rpcs3.exe).", "Select the RPCS3 emulator executable (rpcs3.exe)."),
             ["Picker.Rpcs3Title"] = ("حدد ملف تشغيل محاكي RPCS3", "Select the RPCS3 emulator executable")
         };

@@ -40,6 +40,7 @@ internal sealed partial class CheatDiscoveryVm : VmBase
     // PowerPC store, is tried only when the first gives no chain.
     private static readonly PointerWindow[] PointerWindows = [new(0, 0x1000), new(0, 0x7FFF)];
     private readonly DiscoveryLive? _live;
+    private readonly DiscoveryKeep _keep = new();
     private DiscoverySource _source;
     private GuestLiveObservation? _seen;
     private GuestLiveGame? _connected;
@@ -68,6 +69,7 @@ internal sealed partial class CheatDiscoveryVm : VmBase
         : this(DiscoveryLive.Waiting)
     {
         _live = live;
+        _keep = live.Keep;
         _host = host;
         _filter = Filters.Single(item => item.Kind == MemoryScanKind.Exact);
     }
@@ -214,7 +216,7 @@ internal sealed partial class CheatDiscoveryVm : VmBase
                 ClearAnalysis();
                 PointerCmd.RaiseCan();
                 AnalyzeCmd.RaiseCan();
-        VerifyCmd.RaiseCan();
+                VerifyCmd.RaiseCan();
                 OnChange(nameof(ExportPreview));
             }
         }
@@ -326,12 +328,36 @@ internal sealed partial class CheatDiscoveryVm : VmBase
         }
     }
 
+    // The next window can go on with the search while the same boot runs.
     public void Close()
     {
+        if (_closed)
+        {
+            return;
+        }
+
         _closed = true;
         _cancel?.Cancel();
+        if (_connected is { } game)
+        {
+            KeepSearch(game);
+        }
+
         // The helper removes its breakpoints and the game runs on.
         EndWatch();
+    }
+
+    private void KeepSearch(GuestLiveGame game)
+    {
+        if (_step is { } step && _trace is { } trace)
+        {
+            _keep.KeepSearch(new DiscoverySearch(
+                _source, game, new DiscoveryResult(Goal.Goal, trace, step, _steps, _sawDown, _sawUp, Selected?.Address), Operation));
+        }
+        else
+        {
+            _keep.DropSearch();
+        }
     }
 
     // Called on a timer while the window is open. A changed boot ends the
@@ -355,6 +381,11 @@ internal sealed partial class CheatDiscoveryVm : VmBase
             _seen = seen;
             _ipcOff = ipcOff;
             FollowStart(seen);
+            if (_keep.Search is { } kept && (seen.State == GuestLiveState.NoEmulator || (seen.Game is { } running && !kept.IsOf(running))))
+            {
+                _keep.DropSearch();
+            }
+
             if (_connected is { } game && (seen.Game?.Key != game.Key || seen.Game.Boot != game.Boot))
             {
                 _connected = null;
@@ -402,7 +433,7 @@ internal sealed partial class CheatDiscoveryVm : VmBase
 
     private bool CanConnect() =>
         _live is not null && !Busy && !_closed && !Connected && _seen is { State: GuestLiveState.Ready, Game: not null } &&
-        GameState != DiscoveryGameState.Mismatch;
+        GameState != DiscoveryGameState.Mismatch && _keep.Search is not { Ended.IsCompleted: false };
 
     private void Connect()
     {
@@ -417,11 +448,49 @@ internal sealed partial class CheatDiscoveryVm : VmBase
             return;
         }
 
-        _source = source;
+        var kept = _keep.Search is { } search && search.IsOf(game) ? search : null;
+        _keep.DropSearch();
+
+        // The kept results are current only in the session that read them.
+        _source = kept?.Result is null ? source : kept.Source;
         _connected = game;
-        ConnectWatch(game.Boot.ProcessId);
-        Status = Get("Ready");
+        ConnectWatch(game.Boot);
+        Status = Get(kept is null ? "Ready" : "Live.TooLarge");
+        if (kept?.Result is { } result)
+        {
+            Restore(result);
+        }
+
         ShowSource();
+    }
+
+    private void Restore(DiscoveryResult result)
+    {
+        _goal = Goals.Single(item => item.Goal == result.Goal);
+        _valueType = ValueTypes.Single(item => item.Type == result.Trace.Result.Format.Type);
+        OnChange(nameof(Goal));
+        OnChange(nameof(GoalHint));
+        OnChange(nameof(ValueType));
+        (_trace, _step, _steps, _sawDown, _sawUp) = (result.Trace, result.Step, result.Steps, result.SawDown, result.SawUp);
+        _lastExact = null;
+        ShowCandidates(result.Trace.Result, result.Selected);
+        Status = UiText.Fmt("Discovery.Live.Resumed", _steps, result.Trace.Result.Count, Candidates.Length);
+    }
+
+    private void ShowCandidates(MemoryScanResult result, uint? address)
+    {
+        Candidates = Enumerable.Range(0, Math.Min(result.Count, DisplayLimit))
+            .Select(index => new CandidateRow(
+                result.AddressAt(index),
+                Row(result, index)))
+            .ToArray();
+        ShowStage();
+        ShowResults();
+
+        // Cleared first: an equal row of the new scan is still another
+        // row, and pointers found in the old one do not carry over.
+        Selected = null;
+        Selected = Candidates.FirstOrDefault(row => row.Address == address) ?? Candidates.FirstOrDefault();
     }
 
     private void StartOver()
@@ -475,22 +544,14 @@ internal sealed partial class CheatDiscoveryVm : VmBase
             _step = step;
             _steps = first ? 1 : _steps + 1;
             _trace = next;
-            Saw(filter.Kind, first);
+            Saw(next.Result.Format, filter, first);
             var result = next.Result;
-            Candidates = Enumerable.Range(0, Math.Min(result.Count, DisplayLimit))
-                .Select(index => new CandidateRow(
-                    result.AddressAt(index),
-                    Row(result, index)))
-                .ToArray();
-            ShowStage();
-            ShowResults();
-
-            // Cleared first: an equal row of the new scan is still another
-            // row, and pointers found in the old one do not carry over.
-            var address = Selected?.Address;
-            Selected = null;
-            Selected = Candidates.FirstOrDefault(row => row.Address == address) ?? Candidates.FirstOrDefault();
-            Status = UiText.Fmt("Discovery.Results", _steps, result.Count, Candidates.Length, result.Unread) + " · " +
+            ShowCandidates(result, Selected?.Address);
+            // The separator is translated: a middle dot reads as a digit in an
+            // Arabic line and glued the two counts on either side of it into one
+            // token (seen on screen, 2026-12-24).
+            Status = UiText.Fmt("Discovery.Results", _steps, result.Count, Candidates.Length, result.Unread) +
+                     UiText.GetText("Discovery.Separator") +
                      UiText.Fmt("Discovery.Elapsed", clock.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture));
         };
     });
@@ -500,7 +561,7 @@ internal sealed partial class CheatDiscoveryVm : VmBase
         var step = _step!;
         var row = Selected!;
         var module = _source.PointerModule;
-        var known = KnownChains(step);
+        var known = KnownChains(step, out var note);
         var found = await sweep.FindPointersAsync(module, row.Address, PointerWindows, PointerDepth, known, progress, Held, token);
         return () =>
         {
@@ -509,9 +570,16 @@ internal sealed partial class CheatDiscoveryVm : VmBase
                 return;
             }
 
+            note = Remember(step, found, note);
             ShowPointers(found);
-            Status = UiText.Fmt("Discovery.PointerResults", found.Chains.Count) +
-                     (found.Truncated ? " " + Get("PointerResults.More") : string.Empty);
+            var all = All(found).Count();
+            Status = string.Join(" ", new[]
+            {
+                found.Held.Count > 0 ? UiText.Fmt("Discovery.Analysis.Confirmed", all, found.Held.Count)
+                    : all > 0 ? UiText.Fmt("Discovery.PointerResults", all)
+                    : Get("PointerResults.None"),
+                PointerLimits(found, note)
+            }.Where(part => part.Length > 0));
         };
     });
 

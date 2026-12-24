@@ -32,6 +32,7 @@ internal static class CheatDiscoveryVmT
                 DynamicMemory(dispatcher, root);
                 DiscoveryLaunchT.Run(dispatcher, root);
             });
+            OnDispatcher(dispatcher => DiscoverySessionT.Run(dispatcher, root));
             Numbers();
             Strings();
         }
@@ -139,6 +140,15 @@ internal static class CheatDiscoveryVmT
             "The draft names its original word and says it is untried: " + vm.DraftStatus);
         Assert(vm.InstructionDetail.Contains(UiText.GetText("Discovery.Reason.SameSlotLoaded"), StringComparison.Ordinal) &&
                vm.AnalysisStatus.Contains("0x00010008", StringComparison.Ordinal), "The reasons are shown: " + vm.AnalysisStatus);
+
+        // Two exact numbers show the direction like Decreased does.
+        var fallen = vm.Candidates[0].Display.Split((char[])[' '], StringSplitOptions.RemoveEmptyEntries)[1];
+        var typed = new CheatDiscoveryVm(DiscoveryFixture.Create(true, out _)) { Operand = "30" };
+        Scan(dispatcher, typed, MemoryScanKind.Exact, first: true);
+        typed.Operand = fallen;
+        Scan(dispatcher, typed, MemoryScanKind.Exact);
+        Assert(int.Parse(fallen, System.Globalization.CultureInfo.InvariantCulture) < 30 && typed.Candidates.Length == 1 && typed.DraftText.Length > 0 &&
+               typed.InstructionDetail == vm.InstructionDetail, $"30 and then {fallen} is a falling value: " + typed.InstructionDetail);
 
         // Another row clears the analysis; the button repeats it.
         vm.Selected = null;
@@ -652,7 +662,7 @@ internal static class CheatDiscoveryVmT
         }
     }
 
-    private static void WriteLiveBoot(SyntheticGame game, string log, string time) =>
+    internal static void WriteLiveBoot(SyntheticGame game, string log, string time) =>
         File.WriteAllText(log, "0:00:00.000000 RPCS3 v0.0.0-fake synthetic log\n" + LiveBoot(game, time));
 
     // The game's writable segments, then a system module loaded after its hash.
@@ -691,7 +701,8 @@ internal static class CheatDiscoveryVmT
                 "Discovery.Verify.Play", "Discovery.Verify.Progress", "Discovery.Verify.Confirmed", "Discovery.Verify.Coverage",
                 "Discovery.Draft.NotConfirmed", "Discovery.Draft.WriterConfirmed"])
             .Concat(["Discovery.Analysis", "Discovery.Analyze", "Discovery.Instructions", "Discovery.Draft", "Discovery.Analysis.NoPointer",
-                             "Discovery.Analysis.NoRoot", "Discovery.PointerResults.More",
+                             "Discovery.Analysis.NoRoot", "Discovery.PointerResults.More", "Discovery.PointerResults.Shown", "Discovery.PointerResults.None", "Discovery.Live.Resumed", "Discovery.Live.TooLarge",
+                             "Discovery.Chains.Damaged", "Discovery.Chains.Unread", "Discovery.Chains.Unsaved",
                              "Discovery.Analysis.Places", "Discovery.Analysis.Static", "Discovery.Analysis.OneBoot", "Discovery.Analysis.Confirmed", "Discovery.Analysis.Leading",
                              "Discovery.Analysis.Unknown", "Discovery.Analysis.NoStore", "Discovery.Analysis.Patched", "Discovery.Draft.Unverified",
                              "Discovery.Draft.MayBeShared", "Discovery.Draft.None", "Discovery.Reason.Separator"])
@@ -744,7 +755,7 @@ internal static class CheatDiscoveryVmT
         Assert(!vm.HasTrace && vm.Candidates.Length == 0, "A goal chosen during a scan discards its result: " + vm.Status);
     }
 
-    private static void Scan(Dispatcher dispatcher, CheatDiscoveryVm vm, MemoryScanKind kind, bool first = false)
+    internal static void Scan(Dispatcher dispatcher, CheatDiscoveryVm vm, MemoryScanKind kind, bool first = false)
     {
         vm.Filter = vm.Filters.Single(item => item.Kind == kind);
         var command = first ? vm.FirstCmd : vm.NextCmd;

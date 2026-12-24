@@ -125,6 +125,7 @@ internal static class NoteRevealUiT
         finally
         {
             LinkText.CopyText = originalCopy;
+            WindowA11y.Look(window);
             window.Close();
             try
             {

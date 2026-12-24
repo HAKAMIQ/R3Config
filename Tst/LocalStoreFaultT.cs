@@ -3,6 +3,7 @@ using System.Text;
 using R3Config.Lang;
 using R3Config.Mdl;
 using R3Config.Svc;
+using R3Config.Svc.Discovery;
 
 namespace R3Config.Tests;
 
@@ -11,6 +12,7 @@ namespace R3Config.Tests;
 // The stores keep their different, reviewed semantics:
 //   UiPrefs, SetSvc     swallow and trace write failures; the old file stays.
 //   HCanDiscoveryStore  surfaces write failures; the old file stays.
+//   PointerChainStore   surfaces failures; a damaged file is set aside.
 //   RecSyncStore        surfaces write failures, keeps a last-known-good backup,
 //                       recovers from it, and cleans its own temp files.
 // RPCS3-file transactions have their own injection tests (commitFile/deleteFile
@@ -28,6 +30,7 @@ internal static class LocalStoreFaultT
             SettingsFaults(Path.Combine(root, "settings"));
             DiscoveryStoreFaults(Path.Combine(root, "discovery"));
             RecSyncStoreFaults(Path.Combine(root, "recsync"));
+            PointerChainFaults(Path.Combine(root, "chains"));
         }
         finally
         {
@@ -36,7 +39,7 @@ internal static class LocalStoreFaultT
         }
 
         Console.WriteLine(
-            "Local store failure injection PASS (UiPrefs, settings, H-Canary discovery, RecSync: " +
+            "Local store failure injection PASS (UiPrefs, settings, H-Canary discovery, RecSync, pointer chains: " +
             "locked, read-only, temp creation failure, leftover temp, corrupt, oversized, failed replace, recovery).");
     }
 
@@ -177,6 +180,98 @@ internal static class LocalStoreFaultT
         File.WriteAllText(blocker, "x");
         new SetSvc(Path.Combine(blocker, "settings.json")).Save(new AppSet(exe));
         Check(File.ReadAllText(blocker) == "x", "Settings: an impossible target folder must fail without throwing.");
+    }
+
+    private static void PointerChainFaults(string folder)
+    {
+        const CheatProvenance Provenance = CheatProvenance.SyntheticFixture;
+        var game = new GuestGameKey("BLUS30001", "01.00", new string('a', 40));
+        var store = new PointerChainStore(folder);
+        var path = store.PathOf(game, Provenance);
+        string Boot(int number) => number.ToString("X64", System.Globalization.CultureInfo.InvariantCulture);
+        GuestPointerChain Chain(int number) => new(GuestPointerWidth.Bits32, (uint)number * 4, [0x20, -8, number]);
+        PointerChainBook Load(out bool damaged) => store.Load(game, Provenance, out damaged);
+
+        var book = Load(out var bad);
+        Check(!bad && book.Count == 0 && !Directory.Exists(folder), "Pointer chains: a missing file is an empty book, and reading creates nothing.");
+        Check(book.Add(Boot(1), [Chain(1), Chain(2)]) && !book.Add(Boot(1), [Chain(1)]) && book.OfOtherBoots(Boot(1)).Count == 0,
+            "Pointer chains: one boot never confirms itself.");
+        Check(book.Add(Boot(2), [Chain(1)]) && book.OfOtherBoots(Boot(2)).Count == 2 && book.Chains.Count(item => item.Confirmed) == 1,
+            "Pointer chains: a second boot confirms what it found again.");
+        store.Save(book);
+        var saved = File.ReadAllBytes(path);
+        string Text(PointerChainBook from) => string.Join('|', from.Chains.Select(item => $"{PointerChainBook.KeyOf(item.Chain)} {item.First} {item.Last} {item.Boots}"));
+        Check(Text(Load(out bad)) == Text(book) && !bad, "Pointer chains: a saved book loads back in its order.");
+
+        // What cannot be written or read now is an error, and the old file stays.
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Check(Capture(() => store.Save(book)) is IOException or UnauthorizedAccessException && Capture(() => Load(out _)) is IOException,
+                "Pointer chains: a locked file must be reported.");
+        }
+
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        Check(Capture(() => store.Save(book)) is IOException or UnauthorizedAccessException, "Pointer chains: a read-only file must be reported.");
+        File.SetAttributes(path, FileAttributes.Normal);
+        Check(File.ReadAllBytes(path).AsSpan().SequenceEqual(saved) && NoTemp(folder, Path.GetFileName(path)),
+            "Pointer chains: a failed save leaves the old file and no temporary one.");
+
+        // Every changed file is refused as a whole and set aside.
+        var good = Encoding.UTF8.GetString(saved);
+        string Swap(string from, string to) => good.Contains(from, StringComparison.Ordinal)
+            ? good.Replace(from, to, StringComparison.Ordinal) : throw new InvalidOperationException("The saved form changed: " + from);
+        (string Name, string Text)[] changed =
+        [
+            ("cut short", good[..(good.Length / 2)]),
+            ("empty", string.Empty),
+            ("null", "null"),
+            ("another format", Swap("\"Format\":1", "\"Format\":2")),
+            ("another serial", Swap("BLUS30001", "BLUS30002")),
+            ("another version", Swap("01.00", "01.01")),
+            ("another executable", Swap(game.PpuHash, new string('b', 40))),
+            ("a real session", Swap("SyntheticFixture", "Field")),
+            ("an unknown field", Swap("\"Format\":1", "\"Format\":1,\"More\":1")),
+            ("a wrong width", Swap("\"Width\":4", "\"Width\":5")),
+            ("a far offset", Swap("[32,-8,1]", "[32,-8,65537]")),
+            ("too many offsets", Swap("[32,-8,1]", "[1,1,1,1,1,1,1]")),
+            ("no offsets", Swap("[32,-8,1]", "[]")),
+            ("missing offsets", Swap("[32,-8,1]", "null")),
+            ("a boot that is not listed", Swap("\"Last\":1", "\"Last\":2")),
+            ("a boot that confirms itself", Swap("\"First\":0,\"Last\":1", "\"First\":0,\"Last\":0")),
+            ("one boot under two names", Swap(Boot(2), Boot(1))),
+            ("the same chain twice", Swap("[32,-8,1]", "[32,-8,2]").Replace("\"Root\":4", "\"Root\":8", StringComparison.Ordinal)),
+            ("too large", good + new string(' ', PointerChainStore.MaxBytes))
+        ];
+        foreach (var (name, text) in changed)
+        {
+            File.WriteAllText(path, text);
+            Check(Load(out bad).Count == 0 && bad && !File.Exists(path) && File.Exists(path + ".damaged"),
+                $"Pointer chains: a file with {name} must be set aside.");
+        }
+
+        File.WriteAllBytes(path, [0x7B, 0xC3, 0x28]);
+        Check(Load(out bad).Count == 0 && bad, "Pointer chains: invalid UTF-8 must be set aside.");
+        store.Save(book);
+        Check(Text(Load(out bad)) == Text(book) && !bad, "Pointer chains: a save after damage recovers the file.");
+        Check(Capture(() => new PointerChainBook(game with { Serial = "BLUS30002" }, Provenance).Merge(book)) is ArgumentException,
+            "Pointer chains: chains of two games never meet.");
+
+        // Full: the confirmed chain outlives any number of newer ones, new
+        // ones still get in, and the largest file can be read back.
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        for (var round = 0; round < 12; round++)
+        {
+            book.Add(Boot(10 + round), Enumerable.Range(0, PointerDiscovery.MaxChains).Select(at => Chain(1000 + (round * PointerDiscovery.MaxChains) + at)));
+        }
+
+        var newest = PointerChainBook.KeyOf(Chain(999 + (12 * PointerDiscovery.MaxChains)));
+        Check(book.Count == PointerChainBook.MaxChains && book.Chains.Any(item => item.Confirmed && item.Chain.RootOffset == 4) &&
+              book.Chains.Any(item => PointerChainBook.KeyOf(item.Chain) == newest), "Pointer chains: a full book keeps confirmed and new chains.");
+        var filled = clock.ElapsedMilliseconds;
+        store.Save(book);
+        var written = clock.ElapsedMilliseconds;
+        Check(Text(Load(out bad)) == Text(book) && !bad, "Pointer chains: a full book loads back.");
+        Console.WriteLine($"  full pointer chain file: {new FileInfo(path).Length / 1024} KiB, filled {filled} ms, saved {written - filled} ms, loaded {clock.ElapsedMilliseconds - written} ms");
     }
 
     private static void DiscoveryStoreFaults(string folder)

@@ -94,7 +94,7 @@
                 Value="{DynamicResource App.TextFlowDirection}" />
 
         <Setter Property="TextAlignment"
-                Value="{DynamicResource App.TextAlignment}" />
+                Value="Center" />
 
         <Setter Property="HorizontalAlignment"
                 Value="Stretch" />
@@ -871,6 +871,9 @@
     <Style x:Key="PatCanaryItemsControl"
            TargetType="{x:Type ItemsControl}">
 
+        <Setter Property="Focusable"
+                Value="False" />
+
         <Setter Property="FlowDirection"
                 Value="{DynamicResource App.FlowDirection}" />
 
@@ -883,6 +886,9 @@
 
     <Style x:Key="PatNestedItemsControl"
            TargetType="{x:Type ItemsControl}">
+
+        <Setter Property="Focusable"
+                Value="False" />
 
         <Setter Property="FlowDirection"
                 Value="{DynamicResource App.FlowDirection}" />

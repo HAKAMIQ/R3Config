@@ -10,14 +10,22 @@ namespace R3Config.Vm;
 
 public sealed record NclDialectChoice(
     string Name,
-    NclDialect Value);
+    NclDialect Value)
+{
+    // A screen reader reads the row by this text.
+    public override string ToString() => Name;
+}
 
 // The two NCL sources the dialog offers. The built-in corpus needs no file and
 // no dialect question; an external file needs both. Selecting one is the second
 // step of the flow, before any source-specific control is shown.
 public sealed record NclSourceChoice(
     string Name,
-    bool IsExternal);
+    bool IsExternal)
+{
+    // A screen reader reads the row by this text.
+    public override string ToString() => Name;
+}
 
 // The exact running boot a live result is measured against: the RPCS3 process
 // (start time and, when known, PID), the boot's reproducible position and line
@@ -49,6 +57,9 @@ internal sealed record NclEvidenceBinding(
 // conversion, so nothing is ever inferred from the displayed text.
 public sealed class NclOptionSelectorVm : VmBase
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => Caption;
+
     private readonly Action _onChanged;
     private NclManagedPatchOptionChoice? _selected;
 
@@ -1515,6 +1526,9 @@ public sealed class NclImportVm : VmBase
 
             NclManagedPatchPreviewCode.PlanRejected =>
                 UiText.GetText("Patch.Ncl.Reason.PlanRejected"),
+
+            NclManagedPatchPreviewCode.AlreadyInManagedFile =>
+                UiText.GetText("Patch.Ncl.Reason.AlreadyInManagedFile"),
 
             NclManagedPatchPreviewCode.ManagedPreparationRejected =>
                 UiText.GetText("Patch.Ncl.Reason.PreparationRejected"),

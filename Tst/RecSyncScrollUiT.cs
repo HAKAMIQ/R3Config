@@ -86,6 +86,7 @@ internal static class RecSyncScrollUiT
                 Assert(bottom <= view.ActualHeight + 0.5,
                     $"{lang}: the change table must stay inside the workspace instead of being pushed past its bottom ({bottom:F0} > {view.ActualHeight:F0}).");
 
+                WindowA11y.Look(window);
                 window.Close();
                 window = null;
             }

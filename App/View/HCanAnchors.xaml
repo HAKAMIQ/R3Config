@@ -154,6 +154,7 @@
 
                         <ListBox Grid.Row="0"
                                  ItemsSource="{Binding HCanary.Anchors}"
+                             AutomationProperties.Name="{lang:TextExt Key=HCanary.Anchors.Title}"
                                  SelectedItem="{Binding HCanary.SelAnc}"
                                  Style="{StaticResource HCanList}"
                                  Padding="0"
@@ -221,6 +222,7 @@
                         <DataGrid Grid.Row="2"
                                   Style="{StaticResource FluentDataGrid}"
                                   ItemsSource="{Binding HCanary.SelAnc.Ins}"
+                                  AutomationProperties.Name="{lang:TextExt Key=HCanary.ComplexPatches}"
                                   SelectedItem="{Binding HCanary.AncIns}"
                                   AutoGenerateColumns="False"
                                   CanUserAddRows="False"

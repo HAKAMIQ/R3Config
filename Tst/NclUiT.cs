@@ -542,6 +542,7 @@ internal static class NclUiT
             "\"Patch.Ncl.Reason.PatchRejected\"",
             "\"Patch.Ncl.Reason.PlanRejected\"",
             "\"Patch.Ncl.Reason.PreparationRejected\"",
+            "\"Patch.Ncl.Reason.AlreadyInManagedFile\"",
             "\"Patch.Ncl.Reason.Unknown\""
         ];
 

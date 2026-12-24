@@ -58,6 +58,7 @@ internal static class UiGate
                 IsolateQueuedStartup(app);
                 ToolTipPolicy.Register();
                 verify();
+                R3Config.Tests.WindowA11y.Verify();
             }
             catch (Exception exception)
             {
@@ -1153,9 +1154,42 @@ internal static class UiGate
         // its button. The panel sits first in the view, so later
         // CheatPatchView ordinals shift; an ordinal-free diff against
         // 1009/20f2b0e3... shows only those four added entries.
-        const int expectedCount = 1013;
+        // Centring every empty state (owner, 2026-12-24) changes exactly five
+        // entries and adds none, 1013 -> 1013. An empty panel holds nothing for
+        // the words to line up against, so the reading edge pinned each message
+        // hard against the right in Arabic:
+        //   Main.xaml          the shell's "choose a game" title and hint,
+        //                      TextAlignment="Left" -> "Center" (2 entries).
+        //   Thm/Type.xaml      ArabicEmptyStateText, the style every empty state
+        //                      inherits: TextAlignment setter
+        //                      {DynamicResource App.TextAlignment} -> Center.
+        //   Games.xaml, PatchStyles.xaml, RecommendationStyles.xaml, ASty.xaml
+        //                      its four heirs each re-pinned the text to the
+        //                      reading edge, which is what was on screen; each
+        //                      setter -> Center (4 entries, same 4 keys).
+        // That is 7 attributes in 6 files, of which 5 are distinct contract
+        // entries. The shell glyph moved by HorizontalAlignment, which this
+        // contract does not track, and the heirs keep HorizontalAlignment
+        // Stretch so the block still fills its panel. The count is unchanged
+        // throughout, which is the proof that nothing was added or removed:
+        // 1013/7930e3c5... -> 1013/3de9ba04...
+        //
+        // Centring the four section names of the advanced tools (owner,
+        // 2026-12-24) adds one style and changes no existing entry:
+        //   View/ASty.xaml     AdvNavSectionTitleText, new, carrying a
+        //                      FlowDirection and a TextAlignment=Center setter
+        //                      (2 entries added).
+        //   View/Adv.xaml      the four navigation rows centre their icon and
+        //                      name by Grid HorizontalAlignment and a Width
+        //                      "*" -> "Auto" column, and point at the new
+        //                      style. None of those is a tracked attribute, so
+        //                      the file contributes no entry of its own.
+        // The settings rows keep the reading edge because they stay on
+        // AdvLocalizedRowTitleText, which is untouched. Two entries added and
+        // none changed or removed: 1013/3de9ba04... -> 1015/1d2c2990...
+        const int expectedCount = 1015;
         const string expectedSha256 =
-            "7930e3c54472acead8fff6dae611577aa99f71c3fb0efe32b3c972daf84b7169";
+            "1d2c299034b889b5ac85aae586214e7be70745fb9cbe3c9c734d5ed8a3b22879";
         var propertyNames = new HashSet<string>(
             [
                 "FlowDirection",
@@ -2573,6 +2607,7 @@ internal static class UiGate
             Check(
                 CaptionCloseLanguages.Count == langs.Length,
                 $"A custom caption Close button was rendered and checked in {CaptionCloseLanguages.Count} of {langs.Length} languages.");
+            R3Config.Tests.WindowA11y.Verify();
 
             if (dispatcherErrors.Count > 0)
             {
@@ -3663,12 +3698,17 @@ internal static class UiGate
             return TextAlignment.Center;
         }
 
-        if (IsHCanaryStoredEmptyCaption(element))
+        if (IsEmptyState(element))
         {
             return TextAlignment.Center;
         }
 
         if (IsHCanaryAnchorsCenteredHeader(element))
+        {
+            return TextAlignment.Center;
+        }
+
+        if (IsAdvNavSectionTitle(element))
         {
             return TextAlignment.Center;
         }
@@ -3714,14 +3754,50 @@ internal static class UiGate
             ReferenceEquals(text.Style, expectedStyle);
     }
 
-    // Canary's "no saved patches yet" empty-state caption
-    // (App/View/HCanSaved.xaml and App/Ctrl/HSav.xaml, both
-    // {lang:TextExt Key=HCanary.Stored.Empty}) is an intentional
-    // centered empty-state message inside a centered empty-state panel,
-    // not left-aligned prose. Scoped to this exact localization key's
-    // binding path only -- it does not exempt centered TextBlocks or
-    // empty states in general.
-    private static bool IsHCanaryStoredEmptyCaption(
+    // An empty state is centered, icon and words alike. This stopped being an
+    // exception on 2026-12-24, when the owner saw every such message pinned
+    // against the right of a large blank panel: an empty panel holds nothing
+    // for the words to line up against, so there is no reading edge to follow.
+    //
+    // It is recognised by the one style every empty state inherits, not by a
+    // list of keys, so a new empty state is centered without touching the gate.
+    // The four section names of the advanced tools (App/View/Adv.xaml) are
+    // centred on purpose (owner, 2026-12-24): each names a whole workspace, not
+    // a settings row, and the icon used to sit hard against the reading edge
+    // with the name beside it and the rest of the row empty. Scoped to the
+    // AdvNavSectionTitleText style instance, so the settings rows that share
+    // the same base style keep the reading edge.
+    private static bool IsAdvNavSectionTitle(
+        FrameworkElement element)
+    {
+        if (element is not TextBlock text)
+        {
+            return false;
+        }
+
+        // Resolved from the element, not from Application: ASty.xaml is merged
+        // by the advanced-tools view, so the style is not in the app's own
+        // resources the way the shared theme dictionaries are.
+        if (text.TryFindResource("AdvNavSectionTitleText") is not Style shared)
+        {
+            return false;
+        }
+
+        for (var style = text.Style; style is not null; style = style.BasedOn)
+        {
+            if (ReferenceEquals(style, shared))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The shell's own "choose a game" state is named here because it is built
+    // from Type.Title and SectionCaptionText instead of that style, and
+    // Canary's "no saved patches yet" caption because it carries its own.
+    private static bool IsEmptyState(
         FrameworkElement element)
     {
         if (element is not TextBlock text)
@@ -3735,10 +3811,25 @@ internal static class UiGate
             .Path
             ?.Path;
 
-        return string.Equals(
-            path,
-            "[HCanary.Stored.Empty]",
-            StringComparison.Ordinal);
+        if (path is "[Shell.NoGameTitle]" or "[Shell.NoGameHint]" or "[HCanary.Stored.Empty]")
+        {
+            return true;
+        }
+
+        if (Application.Current?.TryFindResource("ArabicEmptyStateText") is not Style shared)
+        {
+            return false;
+        }
+
+        for (var style = text.Style; style is not null; style = style.BasedOn)
+        {
+            if (ReferenceEquals(style, shared))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsIconText(
@@ -3992,6 +4083,7 @@ internal static class UiGate
     private static void AccessibleNames(
         DependencyObject root)
     {
+        R3Config.Tests.WindowA11y.Look(root);
         foreach (var input in Walk<Control>(root)
                      .Where(item =>
                          (item is TextBox or ComboBox) &&

@@ -15,6 +15,9 @@ namespace R3Config.Vm;
 // as a header in the Game Settings list.
 public sealed class PlanSectionVm : VmBase
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => Title;
+
     public PlanSectionVm(Rpcs3SettingsSection section)
     {
         Section = section;
@@ -38,10 +41,17 @@ public sealed class PlanSectionVm : VmBase
 // it is about (technical, LTR) and the Wiki's own advice as a sentence. There
 // is no value, no checkbox and no apply: R3Config never picks a number from a
 // range.
-public sealed record PlanRangeVm(string Path, string Text);
+public sealed record PlanRangeVm(string Path, string Text)
+{
+    // A screen reader reads the row by this text.
+    public override string ToString() => $"{Path}: {Text}";
+}
 
 public sealed class GameNoteVm
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => Title;
+
     // The Wiki's default text for a page with no known issues carries no
     // instruction, so it is not worth screen space.
     private const string NoIssuesBoilerplate = "There are no reported issues with this title.";
@@ -144,6 +154,9 @@ public sealed record OnlineRowVm(
     string? ActionLabel = null,
     string? ActionUrl = null)
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => $"{Label}: {Value}";
+
     public bool HasAction => !string.IsNullOrWhiteSpace(ActionUrl);
 }
 
@@ -155,6 +168,9 @@ public sealed record OnlineRowVm(
 // required one.
 public sealed class GameOnlineVm
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => State;
+
     private static readonly string[] SummaryIds =
         ["State", "TestedGameVersion", "RequiredGameVersion", "CurrentRpcs3Build", "Rpcs3VersionTested", "RequiresCustomServers"];
 

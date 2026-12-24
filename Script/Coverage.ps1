@@ -6,8 +6,8 @@ param(
 
 # Code coverage of the default R3Test run with the pinned local dotnet-coverage
 # tool (.config/dotnet-tools.json). Settings: Script/Coverage.xml (R3Core and
-# R3Config only; generated code excluded). Build R3Test first. The run touches
-# %LOCALAPPDATA%\R3Config like any R3Test run, so it is snapshotted and restored.
+# R3Config only; generated code excluded). Build R3Test first. R3Test moves its
+# application data to a folder of the run, so the settings of the user stay out.
 # Reports line coverage and branch (condition) coverage per area; there is no
 # threshold until a baseline is agreed.
 
@@ -26,13 +26,6 @@ New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $report = Join-Path $OutputDirectory 'r3test.cobertura.xml'
 $settings = Join-Path $PSScriptRoot 'Coverage.xml'
 
-$localState = Join-Path $env:LOCALAPPDATA 'R3Config'
-$snapshot = Join-Path $OutputDirectory ('localappdata-' + [Guid]::NewGuid().ToString('N'))
-$hadState = Test-Path -LiteralPath $localState
-if ($hadState) {
-    Copy-Item -LiteralPath $localState -Destination $snapshot -Recurse
-}
-
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 Push-Location $repoRoot
 try {
@@ -42,13 +35,6 @@ try {
 }
 finally {
     Pop-Location
-    if (Test-Path -LiteralPath $localState) {
-        Remove-Item -LiteralPath $localState -Recurse -Force
-    }
-    if ($hadState) {
-        Copy-Item -LiteralPath $snapshot -Destination $localState -Recurse
-        Remove-Item -LiteralPath $snapshot -Recurse -Force
-    }
 }
 
 if ($testExit -ne 0) {

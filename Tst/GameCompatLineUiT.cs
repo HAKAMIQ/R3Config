@@ -169,6 +169,7 @@ internal static class GameCompatLineUiT
         }
         finally
         {
+            WindowA11y.Look(window);
             window.Close();
         }
     }

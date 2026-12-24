@@ -162,6 +162,8 @@
 
             <Style x:Key="NclOptionSelectorList"
                    TargetType="{x:Type ItemsControl}">
+                <Setter Property="Focusable"
+                        Value="False" />
                 <Setter Property="Margin"
                         Value="0,12,0,0" />
                 <Setter Property="Visibility"

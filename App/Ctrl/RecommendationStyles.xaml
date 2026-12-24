@@ -183,7 +183,7 @@
         <Setter Property="FlowDirection"
                 Value="{DynamicResource App.TextFlowDirection}" />
         <Setter Property="TextAlignment"
-                Value="{DynamicResource App.TextAlignment}" />
+                Value="Center" />
         <Setter Property="HorizontalAlignment"
                 Value="Stretch" />
         <Setter Property="VerticalAlignment"

@@ -172,6 +172,7 @@ internal static class RuntimeA11yUiT
         finally
         {
             R3Config.Ctrl.Announce.Announced -= Heard;
+            R3Config.Tests.WindowA11y.Look(window);
             window.Close();
         }
     }

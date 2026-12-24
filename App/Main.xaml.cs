@@ -19,8 +19,10 @@ public partial class MainWin : Window
         InitializeComponent();
 
         DataContext = _vm;
+        // One for all its windows: a closed one leaves its search to the next.
+        var live = DiscoveryLive.Create();
         var discovery = new RelayCmd(() =>
-            new CheatDiscoveryDlg(this, new CheatDiscoveryVm(DiscoveryLive.Create(), _vm.CreateDiscoveryLaunchHost())).ShowDialog());
+            new CheatDiscoveryDlg(this, new CheatDiscoveryVm(live, _vm.CreateDiscoveryLaunchHost())).ShowDialog());
         InputBindings.Add(new KeyBinding(discovery, Key.F8, ModifierKeys.Control | ModifierKeys.Shift));
         DiscoveryButton.Command = discovery;
 

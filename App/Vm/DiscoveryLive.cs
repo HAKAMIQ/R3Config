@@ -15,16 +15,22 @@ internal sealed class DiscoveryLive(
     Func<IReadOnlyList<GuestEmulator>> emulators,
     Func<int, bool> listening,
     string helper,
-    CheatProvenance provenance = CheatProvenance.Field)
+    CheatProvenance provenance = CheatProvenance.Field,
+    PointerChainStore? store = null)
 {
     private readonly GuestLiveGameReader _reader = new(emulators, listening);
+
+    // What one window leaves to the next.
+    public DiscoveryKeep Keep { get; } = new(store);
 
     public static DiscoverySource Waiting { get; } = new(null, default, "Field", "FieldNote");
 
     public static DiscoveryLive Create() => new(
         Emulators,
         Listening,
-        Path.Combine(AppContext.BaseDirectory, "R3PineHelper.exe"));
+        Path.Combine(AppContext.BaseDirectory, "R3PineHelper.exe"),
+        store: new PointerChainStore(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "R3Config", "discovery")));
 
     public GuestLiveObservation Observe() => _reader.Observe();
 

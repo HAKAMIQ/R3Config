@@ -16,6 +16,9 @@ namespace R3Config.Vm;
 // fully Known shows no state badge, every weaker state does.
 public sealed class RuntimeFactVm
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => $"{Label}: {Value}";
+
     public RuntimeFactVm(RuntimeFact fact)
     {
         Fact = fact;
@@ -57,6 +60,9 @@ public sealed class RuntimeFactVm
 
 public sealed class RuntimeGroupVm
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => Title;
+
     // Detail facts stay behind the group's Details expander; the summary rows
     // answer the questions the screen exists for.
     private static readonly HashSet<string> DetailKeys = new(StringComparer.Ordinal)
@@ -125,6 +131,9 @@ public sealed class RuntimeGroupVm
 // translated), its localized source, the evidence time and a Copy action.
 public sealed class RuntimePpuHashVm
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => $"{Label}: {Hash}";
+
     public RuntimePpuHashVm(RuntimePpuHash hash)
     {
         Item = hash;

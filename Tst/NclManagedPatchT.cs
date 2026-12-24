@@ -148,6 +148,25 @@ internal static class NclManagedPatchT
                 patches,
                 "BLES01128");
 
+        // The same code is already there from the Artemis list: the file stays as it is and the reason is named.
+        var resident =
+            BundledCheatPatchService.ManMark +
+            "\nVersion: 1.2\n" + ppuKey +
+            ":\n  1P Invincible Mode:\n    Games:\n      Grand Theft Auto IV (Artemis):\n        BLES01128: [ 01.00 ]\n" +
+            "    Author: other\n    Patch Version: 1.0\n    Patch:\n      - [ be32, 0x0066C908, 0x60000000 ]\n";
+        Directory.CreateDirectory(Path.GetDirectoryName(managedPath)!);
+        File.WriteAllText(managedPath, resident, new UTF8Encoding(false));
+        var taken = useCase.Prepare(
+            new NclPpuConversionFileRequest(
+                nclPath, logPath, NclDialect.ArtemisPs3, 0, target,
+                inspection.SourceSha256), install);
+        Assert(!taken.IsOk &&
+               taken.Code == NclManagedPatchPreviewCode.AlreadyInManagedFile &&
+               File.ReadAllText(managedPath) == resident &&
+               !File.Exists(install.PatCfg),
+            $"Expected a code that the game's file already holds to be named as such, not {taken.Code}: {taken.Error}");
+        File.Delete(managedPath);
+
         Assert(
             preview.IsOk &&
             preview.Code ==

@@ -12,6 +12,9 @@ namespace R3Config.Vm;
 
 public sealed class PlanItVm : VmBase
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => DspPath;
+
     private bool _isSel;
 
     public PlanItVm(CfgEntry entry, bool isSelected, GameSettingRow? row = null)

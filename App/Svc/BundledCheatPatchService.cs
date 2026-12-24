@@ -14,7 +14,8 @@ public sealed record LibStRes(
     int PatNum,
     string Message,
     string? Error,
-    IReadOnlyList<PatchPreparedFile> Extra);
+    IReadOnlyList<PatchPreparedFile> Extra,
+    bool IsNameTaken = false);
 
 public sealed class BundledCheatPatchService
 {
@@ -523,7 +524,8 @@ public sealed class BundledCheatPatchService
                         existingRead.Catalog.Entries.Count,
                         string.Empty,
                         $"Managed NCL definition '{generatedMatch.Patch.Title}' already exists with different content.",
-                        []);
+                        [],
+                        IsNameTaken: true);
                 }
 
                 sourceTexts.Add(existingText);

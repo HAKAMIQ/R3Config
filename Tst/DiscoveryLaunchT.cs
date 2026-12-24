@@ -99,7 +99,10 @@ internal static class DiscoveryLaunchT
         world.Expect(dispatcher, DiscoveryGameState.Running, launch: false);
         Assert(vm.ConnectCmd.CanRun(null) && !vm.FirstCmd.CanRun(null), "The connection waits for the user.");
         vm.ConnectCmd.Execute(null);
-        Assert(vm.Connected && vm.FirstCmd.CanRun(null) && !vm.ShowLauncher, "After consent the search is offered: " + vm.Status);
+        // The launcher stays on screen while the game runs, disabled, with the
+        // reason in words. Hiding it read as "this window cannot start a game".
+        Assert(vm.Connected && vm.FirstCmd.CanRun(null) && vm.ShowLauncher && !vm.LaunchCmd.CanRun(null) && vm.LaunchHint.Length > 0,
+            "After consent the search is offered and the launcher explains itself: " + vm.Status + " / " + vm.LaunchHint);
 
         // Closing the game ends the session and allows the next start.
         world.Running.Clear();

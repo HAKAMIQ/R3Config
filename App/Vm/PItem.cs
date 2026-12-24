@@ -24,6 +24,9 @@ public enum PatSrcKd
 
 public sealed class PatDepVm(PatDepGroup dependency)
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => Label;
+
     public string Label => UiText.GetText(
         dependency.Mode == PatDepMode.All
             ? "Patch.Dependency.All"
@@ -42,6 +45,9 @@ public sealed class PatDepVm(PatDepGroup dependency)
 
 public sealed class PatItVm : VmBase
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => DspTitle;
+
     private readonly bool _isOn;
     private bool _isSel;
     private int _duplicateOrdinal = 1;

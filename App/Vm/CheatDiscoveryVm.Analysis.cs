@@ -13,13 +13,12 @@ internal sealed partial class CheatDiscoveryVm
 {
     private const int MaxTargets = 4;
     private const int ShownPerTarget = 20;
-    private const int MaxKnownChains = 8 * PointerDiscovery.MaxChains;
-    private readonly List<(GuestGameKey Game, string Session, GuestPointerChain Chain)> _chains = [];
     private PpuCodeImage? _image;
     private GuestSessionMark? _imageMark;
     private InstructionRow? _instruction;
     private bool _sawDown;
     private bool _sawUp;
+    private byte[]? _lastExact;
     private string _analysis = string.Empty;
     private string _draft = string.Empty;
     private string _draftStatus = string.Empty;
@@ -63,15 +62,20 @@ internal sealed partial class CheatDiscoveryVm
         _step.Result.Format.Type != MemoryValueType.BytePattern;
 
     // What the user's own searches saw the value do.
-    private void Saw(MemoryScanKind kind, bool first)
+    // Two exact numbers say it as well: 50 and later 47 is a value that fell.
+    private void Saw(MemoryScanFormat format, MemoryScanFilter filter, bool first)
     {
         if (first)
         {
             _sawDown = _sawUp = false;
+            _lastExact = null;
         }
 
-        _sawDown |= kind == MemoryScanKind.Decreased;
-        _sawUp |= kind == MemoryScanKind.Increased;
+        var exact = filter.Kind == MemoryScanKind.Exact && format.Type != MemoryValueType.BytePattern ? filter.Value.ToArray() : null;
+        var moved = exact is not null && _lastExact is not null ? format.Compare(exact, _lastExact) : null;
+        _sawDown |= filter.Kind == MemoryScanKind.Decreased || moved < 0;
+        _sawUp |= filter.Kind == MemoryScanKind.Increased || moved > 0;
+        _lastExact = exact ?? _lastExact;
     }
 
     private PpuValueChange Observed => _sawDown == _sawUp ? PpuValueChange.Unknown
@@ -101,13 +105,14 @@ internal sealed partial class CheatDiscoveryVm
             var targets = new List<PpuStoreTarget>();
             var found = PointerSearch.Empty;
             var places = 0;
+            var note = PointerChainNote.None;
             if (_source.StaticData.Any(range => row.Address >= range.Start && row.Address < range.End))
             {
                 targets.Add(new PpuStoreTarget(format.Width, floating, null, row.Address, observed));
             }
             else
             {
-                var known = KnownChains(step);
+                var known = KnownChains(step, out note);
                 found = await sweep.FindPointersAsync(_source.PointerModule, row.Address, PointerWindows, PointerDepth, known, progress, Held, token);
                 var offsets = Places(found).ToArray();
                 places = offsets.Length;
@@ -133,9 +138,9 @@ internal sealed partial class CheatDiscoveryVm
                     _imageMark = step.Mark;
                 }
 
-                Remember(step, found);
+                note = Remember(step, found, note);
                 ShowPointers(found);
-                Publish(step, image, rankings, found, places);
+                Publish(step, image, rankings, found, places, note);
                 _watchTargets = [.. targets];
                 VerifyStatus = string.Empty;
                 Status = shown;
@@ -155,27 +160,26 @@ internal sealed partial class CheatDiscoveryVm
         chains.Select(chain => chain.Offsets[^1]).Distinct().OrderBy(offset => Math.Abs((long)offset));
 
     // Chains of other boots of the same executable. A boot never confirms itself.
-    private GuestPointerChain[] KnownChains(GuestSweepStep step) =>
-        [.. _chains.Where(saved => saved.Game == step.Game && saved.Session != step.Session).Select(saved => saved.Chain).DistinctBy(PointerKey)];
+    private IReadOnlyList<GuestPointerChain> KnownChains(GuestSweepStep step, out PointerChainNote note) =>
+        _keep.Chains(step, out note).OfOtherBoots(step.Session);
 
-    private void Remember(GuestSweepStep step, PointerSearch found)
+    // earlier: what reading the saved chains has already reported.
+    private PointerChainNote Remember(GuestSweepStep step, PointerSearch found, PointerChainNote earlier) =>
+        found.Chains.Count + found.Held.Count > 0 && _keep.Remember(step, found) is not PointerChainNote.None and var note ? note : earlier;
+
+    // What the list, the search or the saved chains leave out.
+    private static string PointerLimits(PointerSearch found, PointerChainNote note) => string.Join(" ", new[]
     {
-        var saved = _chains.Where(item => item.Session == step.Session).Select(item => PointerKey(item.Chain)).ToHashSet(StringComparer.Ordinal);
-        _chains.AddRange(found.Chains.Where(chain => saved.Add(PointerKey(chain))).Select(chain => (step.Game, step.Session, chain)));
-        if (_chains.Count > MaxKnownChains)
-        {
-            _chains.RemoveRange(0, _chains.Count - MaxKnownChains);
-        }
-    }
+        All(found).Skip(DisplayLimit).Any() ? UiText.Fmt("Discovery.PointerResults.Shown", DisplayLimit) : string.Empty,
+        found.Truncated ? Get("PointerResults.More") : string.Empty,
+        note == PointerChainNote.None ? string.Empty : Get("Chains." + note)
+    }.Where(part => part.Length > 0));
 
     // Chains that also held in an earlier boot come first.
     private static IEnumerable<GuestPointerChain> All(PointerSearch found) =>
-        found.Held.Concat(found.Chains).DistinctBy(PointerKey);
+        found.Held.Concat(found.Chains).DistinctBy(PointerChainBook.KeyOf);
 
-    private static string PointerKey(GuestPointerChain chain) =>
-        $"{(int)chain.Width}:{chain.RootOffset:X}:{string.Join(',', chain.Offsets)}";
-
-    private void Publish(GuestSweepStep step, PpuCodeImage? image, PpuStoreRanking[] rankings, PointerSearch found, int places)
+    private void Publish(GuestSweepStep step, PpuCodeImage? image, PpuStoreRanking[] rankings, PointerSearch found, int places, PointerChainNote note)
     {
         _watchSet = [.. rankings.SelectMany(ranking => ranking.Candidates)
             .GroupBy(candidate => candidate.Address).Select(group => group.OrderByDescending(item => item.Score).First())
@@ -224,7 +228,7 @@ internal sealed partial class CheatDiscoveryVm
         {
             pointer,
             image is not null && places > MaxTargets ? UiText.Fmt("Discovery.Analysis.Places", places, MaxTargets) : string.Empty,
-            found.Truncated ? Get("PointerResults.More") : string.Empty,
+            PointerLimits(found, note),
             verdict,
             image is { PatchesApplied: > 0 } ? Get("Analysis.Patched") : string.Empty
         }.Where(part => part.Length > 0));

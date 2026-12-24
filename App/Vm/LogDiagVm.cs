@@ -36,6 +36,9 @@ public enum LogSessionOwner
 // left-to-right; otherwise Value is localized text.
 public sealed record DiagLineVm(string Label, string Value, bool IsTechnical = true, string? Note = null)
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => $"{Label}: {Value}";
+
     public bool HasNote => !string.IsNullOrWhiteSpace(Note);
 
     public bool IsLocalized => !IsTechnical;
@@ -43,6 +46,9 @@ public sealed record DiagLineVm(string Label, string Value, bool IsTechnical = t
 
 public sealed class DiagEventVm(LogEvent item)
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => Message;
+
     public LogEvent Model { get; } = item;
 
     public string Categories => Model.AfterExit
@@ -66,12 +72,19 @@ public sealed class DiagEventVm(LogEvent item)
     public bool IsMinor => Model.IsMinor;
 }
 
-public sealed record DiagTimelineVm(string Stage, string Time, string Detail, int Line);
+public sealed record DiagTimelineVm(string Stage, string Time, string Detail, int Line)
+{
+    // A screen reader reads the row by this text.
+    public override string ToString() => $"{Time} {Stage}: {Detail}";
+}
 
 // One documented solution with where it came from; a fixed or known-good build
 // carries its exact official download only when the shipped catalog resolves it.
 public sealed record DiagSolutionVm(string Label, string Detail, string? DownloadUrl, string DownloadLabel)
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => Label;
+
     public bool HasDownload => !string.IsNullOrWhiteSpace(DownloadUrl);
 
     public bool HasDetail => !string.IsNullOrWhiteSpace(Detail);
@@ -79,6 +92,9 @@ public sealed record DiagSolutionVm(string Label, string Detail, string? Downloa
 
 public sealed class DiagFindingVm
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => Title;
+
     public DiagFindingVm(DiagnosticFinding finding, Rpcs3BuildCatalog? builds, string host)
     {
         Model = finding;

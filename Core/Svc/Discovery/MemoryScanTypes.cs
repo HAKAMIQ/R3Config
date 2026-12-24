@@ -53,7 +53,7 @@ public readonly record struct MemoryScanFormat(MemoryValueType Type, int Pattern
 
     // Numeric comparisons use IEEE ordering (NaN is unordered). Raw Changed
     // and Unchanged comparisons are byte-for-byte, including float payloads.
-    internal int? Compare(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right)
+    public int? Compare(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right)
     {
         return Type switch
         {

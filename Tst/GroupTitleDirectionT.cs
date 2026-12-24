@@ -264,11 +264,30 @@ internal static class GroupTitleDirectionT
         }
     }
 
-    // The identity template binds these MainVm presentation properties.
+    // The identity template binds these MainVm presentation properties. Play
+    // joined them on 2026-12-23, when starting a game moved out of the title
+    // bar and into the selected game's card.
     private sealed record IdentityFixture(string SelTitle, string SelSerial, string SelVersion)
     {
         public string SelGame => $"{SelTitle} | {SelSerial} | {SelVersion}";
 
         public bool HasSelVersion => SelVersion.Length > 0;
+
+        public System.Windows.Input.ICommand PlayCmd { get; } = new NoCmd();
+    }
+
+    private sealed class NoCmd : System.Windows.Input.ICommand
+    {
+        public event EventHandler? CanExecuteChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public bool CanExecute(object? parameter) => false;
+
+        public void Execute(object? parameter)
+        {
+        }
     }
 }

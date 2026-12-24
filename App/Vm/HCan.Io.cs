@@ -50,7 +50,7 @@ public sealed partial class HCanVm : VmBase
             SetMsg("HCanary.Message.Saved", result.Path, result.PatNum);
             LoadStor(); CatChg?.Invoke(this, EventArgs.Empty); LoadDrft(markDirty: false);
         }
-        catch (Exception ex) { UiDlg.Error(UiText.Fmt("HCanary.Error.Save", ex.Message), UiText.GetText("HCanary.Title")); SetRawMsg(ex.Message); }
+        catch (Exception ex) { UiDlg.Error(UiText.Fmt("HCanary.Error.Save", FaultText.Of(ex)), UiText.GetText("HCanary.Title")); SetRawMsg(ex.Message); }
         finally { LoadMut(); }
     }
 
@@ -85,7 +85,7 @@ public sealed partial class HCanVm : VmBase
             _flow.DelHCan(_install, _curId);
             CatChg?.Invoke(this, EventArgs.Empty); LoadStor(); NewDraft(); SetMsg("HCanary.Message.Deleted");
         }
-        catch (Exception ex) { UiDlg.Error(UiText.Fmt("HCanary.Error.Delete", ex.Message), UiText.GetText("HCanary.Title")); }
+        catch (Exception ex) { UiDlg.Error(UiText.Fmt("HCanary.Error.Delete", FaultText.Of(ex)), UiText.GetText("HCanary.Title")); }
         finally { LoadMut(); }
     }
 

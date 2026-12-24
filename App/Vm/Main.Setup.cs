@@ -361,7 +361,7 @@ public sealed partial class MainVm
         catch (Exception ex)
         {
             _setupError = ex.Message;
-            UiDlg.Error(ex.Message, UiText.GetText("Setup.ApplyFailed"));
+            UiDlg.Error(FaultText.Of(ex), UiText.GetText("Setup.ApplyFailed"));
             Log(UiText.Fmt("Msg.ApplyFailed", ex.Message));
             RefreshGameSetupPresentation();
         }

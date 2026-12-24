@@ -43,6 +43,7 @@
 
         <DataGrid Grid.Row="2"
                   Style="{StaticResource FluentDataGrid}"
+                  AutomationProperties.Name="{lang:TextExt Key=HCanary.SimplePatches}"
                   ItemsSource="{Binding HCanary.Ins}"
                   SelectedItem="{Binding HCanary.SelIns}"
                   AutoGenerateColumns="False"
@@ -282,6 +283,7 @@
 
             <Button Grid.Column="0"
                     Command="{Binding HCanary.AddICmd}"
+                    AutomationProperties.Name="{lang:TextExt Key=HCanary.AddInstruction}"
                     Style="{StaticResource HInsTextActionButton}">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -302,6 +304,7 @@
 
             <Button Grid.Column="2"
                     Command="{Binding HCanary.DupICmd}"
+                    AutomationProperties.Name="{lang:TextExt Key=HCanary.Duplicate}"
                     Style="{StaticResource HInsTextActionButton}">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -322,6 +325,7 @@
 
             <Button Grid.Column="4"
                     Command="{Binding HCanary.DelICmd}"
+                    AutomationProperties.Name="{lang:TextExt Key=HCanary.Delete}"
                     Style="{StaticResource HInsTextActionButton}">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -457,6 +461,7 @@
 
                             <Button Grid.Column="0"
                                     Command="{Binding HCanary.AddACmd}"
+                                    AutomationProperties.Name="{lang:TextExt Key=HCanary.AddAnchor}"
                                     Style="{StaticResource HInsTextActionButton}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -563,6 +568,7 @@
                             <DataGrid Grid.Row="4"
                                       MinHeight="156"
                                       Style="{StaticResource FluentDataGrid}"
+                                      AutomationProperties.Name="{lang:TextExt Key=HCanary.ComplexPatches}"
                                       ItemsSource="{Binding HCanary.SelAnc.Ins}"
                                       SelectedItem="{Binding HCanary.AncIns}"
                                       AutoGenerateColumns="False"
@@ -801,6 +807,7 @@
 
                                 <Button Grid.Column="0"
                                         Command="{Binding HCanary.AncAdd}"
+                                        AutomationProperties.Name="{lang:TextExt Key=HCanary.AddInstruction}"
                                         Style="{StaticResource HInsTextActionButton}">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -821,6 +828,7 @@
 
                                 <Button Grid.Column="2"
                                         Command="{Binding HCanary.AncDel}"
+                                        AutomationProperties.Name="{lang:TextExt Key=HCanary.Delete}"
                                         Style="{StaticResource HInsTextActionButton}">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -868,6 +876,7 @@
                             <Button Grid.Row="10"
                                     HorizontalAlignment="Left"
                                     Command="{Binding HCanary.AncLoad}"
+                                    AutomationProperties.Name="{lang:TextExt Key=HCanary.LoadAnchor}"
                                     Style="{StaticResource HInsAnchorUseButton}"
                                     ToolTip="{lang:TextExt Key=HCanary.LoadAnchorTip}"
                                     FlowDirection="{DynamicResource TechnicalText.FlowDirection}">

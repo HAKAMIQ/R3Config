@@ -155,6 +155,7 @@
                 <Grid Grid.Row="2">
 
                     <ListBox ItemsSource="{Binding HCanary.Patches}"
+                             AutomationProperties.Name="{lang:TextExt Key=HCanary.Stored.Title}"
                              SelectedItem="{Binding HCanary.SelPat}"
                              Style="{StaticResource HCanList}"
                              Padding="0"

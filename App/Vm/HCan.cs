@@ -19,6 +19,9 @@ public sealed class HashVm(HCanHash hash) : VmBase
     public string Source => Hash.Line > 0
         ? $"{Path.GetFileName(Hash.SrcPath)}:{Hash.Line}"
         : Path.GetFileName(Hash.SrcPath);
+
+    // What a screen reader says for the row.
+    public override string ToString() => $"{Kind} {Key}";
 }
 
 public sealed class TgtVm : VmBase
@@ -32,6 +35,13 @@ public sealed class TgtVm : VmBase
     public string GameId { get => _gameId; set => Set(ref _gameId, value); }
     public string GameVer { get => _gameVer; set => Set(ref _gameVer, value); }
     public string Error { get => _error; set => Set(ref _error, value); }
+
+    // What a screen reader says for the row.
+    public override string ToString()
+    {
+        var name = string.Join(" ", new[] { GameName, GameId, GameVer }.Where(part => part.Length > 0));
+        return name.Length > 0 ? name : UiText.GetText("HCanary.Targets.NewRow");
+    }
 
     public HCanTgt ToModel() => new()
     {
@@ -88,6 +98,9 @@ public sealed class InsVm : VmBase
     };
 
     public InsVm Clone() => From(ToModel());
+
+    // What a screen reader says for the row.
+    public override string ToString() => $"{Op} {Address} {Value}";
 }
 
 public sealed class AncVm : VmBase
@@ -97,6 +110,9 @@ public sealed class AncVm : VmBase
     public string Name { get => _name; set => Set(ref _name, value); }
     public string Error { get => _error; set => Set(ref _error, value); }
     public ObservableCollection<InsVm> Ins { get; } = [];
+
+    // What a screen reader says for the row.
+    public override string ToString() => Name;
 
     public HCanAnc ToModel() => new()
     {
@@ -114,6 +130,9 @@ public sealed class AncVm : VmBase
 
 public sealed class DraftStatusVm(DraftSt value) : VmBase
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => Label;
+
     public DraftSt Value { get; } = value;
     public string Label => UiText.GetText($"HCanary.DraftStatus.{Value}");
     public void SetLang() => OnChange(nameof(Label));

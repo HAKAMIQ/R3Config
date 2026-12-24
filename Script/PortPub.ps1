@@ -1,7 +1,7 @@
 param(
     [string]$Configuration = 'Release',
     [string]$Runtime = 'win-x64',
-    [string]$Version = '0.1.1',
+    [string]$Version = '1.0.0',
     [string]$Rpcs3Path,
     [string]$WikiXml,
     [string]$SigningCertificateThumbprint = $env:R3CONFIG_SIGNING_CERT_THUMBPRINT,

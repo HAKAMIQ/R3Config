@@ -77,6 +77,7 @@ internal static class CfgPlanSourceUiT
         }
         finally
         {
+            WindowA11y.Look(window);
             window.Close();
             try
             {

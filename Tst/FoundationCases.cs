@@ -18,7 +18,11 @@ internal static class FoundationCases
         {
             case "--arch-contracts-only":
                 runner.RunCase(nameof(ArchContractT), ArchContractT.Run);
+                runner.RunCase(nameof(DesignSystemContractT), DesignSystemContractT.Run);
                 runner.RunCase(nameof(SuiteRegistrationT), SuiteRegistrationT.Run);
+                return true;
+            case "--patch-answers-only":
+                runner.RunCase(nameof(PatchAnswerT), PatchAnswerT.Run);
                 return true;
             case "--property-only":
                 runner.RunCase(nameof(NclParserPropertyT), NclParserPropertyT.Run);
@@ -87,8 +91,6 @@ internal static class FoundationCases
             case "--runtime-a11y-only":
                 runner.RunCase(nameof(RuntimeViewUiT), UiGate.RunRuntimeView);
                 return true;
-            case "--hk-pilot-only":
-                return true;
             case "--store-faults-only":
                 runner.RunCase(nameof(LocalStoreFaultT), LocalStoreFaultT.Run);
                 return true;
@@ -100,6 +102,8 @@ internal static class FoundationCases
     public static void RunAll(TestRunner runner)
     {
         runner.RunCase(nameof(ArchContractT), ArchContractT.Run);
+        runner.RunCase(nameof(DesignSystemContractT), DesignSystemContractT.Run);
+        runner.RunCase(nameof(PatchAnswerT), PatchAnswerT.Run);
         runner.RunCase(nameof(NclParserPropertyT), NclParserPropertyT.Run);
         runner.RunCase(nameof(LocalStoreFaultT), LocalStoreFaultT.Run);
         runner.RunCase(nameof(KnowledgeValidateCharT), KnowledgeValidateCharT.Run);

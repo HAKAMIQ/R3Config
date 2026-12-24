@@ -14,6 +14,7 @@ Status: the window is in every build since 2026-12-19 (button in the title bar, 
 | Storage | `Core/Svc/Discovery/MemoryCandidates.cs` | What a scan keeps |
 | Trace | `Core/Svc/Discovery/ValueDiscovery.cs` | Controlled changes and unchanged controls of one boot |
 | Pointers | `Core/Svc/Discovery/PointerDiscovery.cs`, `PointerSlotIndex.cs` | Chains from a module range to an address; each level collects only the slots that point into the 4 KiB pages it asks for, or keeps all slots once a level wants more than a quarter of them |
+| Known chains | `Core/Svc/Discovery/PointerChainBook.cs`, `Core/Svc/Discovery/PointerChainStore.cs`, `App/Vm/DiscoveryKeep.cs` | The chains of one executable from boot to boot, their file, and what a closed window leaves to the next |
 | Code analysis | `Core/Svc/Discovery/PpuDataFlow.cs`, `Core/Svc/Discovery/PpuCodeImage.cs`, `Core/Svc/Discovery/PpuStoreAnalysis.cs` | The stores in the game's code that write a found value, ranked with reasons |
 | Patch drafts | `Core/Svc/Discovery/PpuPatchDraft.cs`, `Core/Svc/Discovery/PpuReferenceCheck.cs` | Unverified RPCS3 patch drafts from a leading store, and the measurement on known cheats |
 | Export | `Core/Svc/Discovery/CheatExport.cs` | Evidence record, and NCL/YAML previews when the evidence is complete |
@@ -32,7 +33,7 @@ Status: the window is in every build since 2026-12-19 (button in the title bar, 
 - Every requested byte is either in a readable region or in a listed unreadable range. Anything else is an incomplete snapshot and is rejected.
 - `Paused` means every status check of the read saw the game paused, so its bytes belong to one moment. `Running` makes no such claim.
 - A snapshot of an earlier generation is never current again. Cancelling, a timeout or a protocol error yields no snapshot.
-- Snapshots live in memory only. Nothing is written to disk.
+- Snapshots live in memory only. No byte of guest memory is written to disk.
 
 ## Memory map
 
@@ -74,7 +75,9 @@ A session declares its provenance before it reads. A synthetic session accepts o
 - Changing the value type clears the trace, because its candidates mean nothing under another type.
 - A lost or changed boot clears everything that was found in it. Other failures keep the earlier result and say what failed.
 - Pointer candidates belong to the snapshot they were found in.
-- A closed window publishes nothing.
+- A closed window publishes nothing. It leaves its last finished result to the next window, in memory only and up to 32 MiB; a larger one is dropped and the next window says so.
+- That result returns only after the user connects again, and only to the same game, version, executable and boot. It goes on in the session that read it. Another boot, or no emulator, drops it. The code image and the analysis are not kept.
+- The list of candidates and the list of pointers show 200 rows. The texts beside them give the whole number and say when the list is only a part.
 - The window never shows practice data. The offline practice game is a test source.
 - Operands are numbers as the game shows them. Hex bytes are an option, and the only form for byte patterns.
 - Each stage offers only the filters that the scanner accepts there.
@@ -101,7 +104,9 @@ The program never changes RPCS3 settings and never closes RPCS3.
 When a search leaves one address, the window goes on by itself; *Find the instruction* repeats this for the selected row. Nothing is written to the game or to RPCS3.
 
 - The slot: a fixed address when the value lies in the executable's writable segments, otherwise the last offset of each pointer chain from them (at most four offsets; `Analysis.Places` tells the user when more were found, and `PointerResults.More` when the pointer search stopped at a limit). Without either the window says that it cannot tell which instruction writes the value.
-- Pointer chains are kept for the window's life. A chain found again in a later boot of the same executable is reported as confirmed; one boot never confirms itself.
+- Pointer chains are kept in `%LocalAppData%\R3Config\discovery`, one file for each serial, version, PPU hash and kind of session. The file holds offsets and the hashes of boots, never memory. A chain found again in a later boot of the same executable is reported as confirmed; one boot never confirms itself, also not through the file.
+- One search keeps at most 4,096 chains, the shortest first, and one file 16,384. The chains seen last stay, and half of the places belong to confirmed ones.
+- A file that is damaged, too large or of another game is refused as a whole, set aside as `.damaged`, and the user is told. A file that only cannot be read now is not replaced; its chains join the new ones at the next search. A failed save is told too.
 - The code: the executable segments that the log lists before the PPU hash (`** Segment` lines whose `flags` allow execute and not write; `PPUModule.cpp` lines 2353 and 2528 at `5a561078`), read once per boot in batches of at most 16 MiB. The SHA-256 of the batches must equal the one the helper computed over the whole range in the same read, or nothing is analysed. The image is dropped with the boot.
 - RPCS3 applies patches when it loads the executable, before it logs the hash. The `PAT` lines `Applied patch` for this PPU hash are counted (`bin_patch.cpp` line 1657); with any of them the code is not the original, and no draft is made.
 - Ranking: every D-form store of the value's width and kind into the slot, except stack stores. The source of the stored register is followed backwards inside straight code: a load of the same slot followed by add or subtract (read-modify-write) ranks above arithmetic, copies, call results and constants. A change in the direction that the user's own searches saw adds weight; the opposite direction removes it. A store whose source cannot be followed says so.
@@ -119,9 +124,13 @@ The window can start a game of the main window's list. It uses that window's sel
 - The start is not a connection. The game must appear in the observation above, in the started process and with the chosen serial. Another serial in that process is refused; another process is an ordinary running game.
 - If another game runs, the window names it and starts nothing. If the chosen game runs already, its session is used.
 
+## Check while playing: off
+
+The write watch (`Script/PineHelper/GdbWatch.cs`, `App/Vm/CheatDiscoveryVm.Watch.cs`) stays in the source, but `CheatDiscoveryVm.WatchOffered` is false: the window shows neither the start option nor the button, so no game starts with a debugger port. On 2026-12-23 one check left Unreal Tournament 3 (BLES00200) standing still on RPCS3 0.0.44-20772 although the emulator was told to go on; four later runs with a separate probe did not repeat it. The cause is not proved. Likely: two threads reach the watched stores together, RPCS3 records only the first (`pause_from`, `GDB.cpp` at `5a561078`), and the second keeps its pause flag. Before it is offered again, a made-up game with two writing threads must show the stop and its cure.
+
 ## Tests
 
-- `R3Test.exe --cheat-discovery-only`: scanner, trace, pointers, PowerPC analysis and export. It also covers the view model and the game start.
+- `R3Test.exe --cheat-discovery-only`: scanner, trace, pointers, PowerPC analysis and export. It also covers the view model, the game start, the closed window and the saved pointer chains.
 - `R3Test.exe --snapshot-bridge-only`: the whole bridge over a fake PINE server and a changing synthetic game, including a pointer found in two boots, the code read with its fingerprint, and a draft that stops the synthetic game's value from falling.
 - `R3Test.exe --code-analysis-only`: decoding, ranking with deceptive cases (repeated offsets, shared functions, values computed every frame, clamps), drafts, the measurement on known cheats, and the code ranges from the log.
 - `R3Test.exe --memory-map-only`: the life of allocations, broken and replaced logs, and random lives against a table of pages.
@@ -129,4 +138,5 @@ The window can start a game of the main window's list. It uses that window's sel
 - `R3Test.exe --sweep-measure`: not part of the run. `R3_MEASURE="166 Unsigned32 Unknown"` measures one case in its own process and checks its counts.
 - `R3Test.exe --pine-helper-only`: helper allowlist, limits, faults, cancellation and process lifecycle.
 - `R3Test.exe --pine-helper-exe <path>`: the process checks alone (read commands only, refused write input, exit codes, write watch) on any helper file, such as the shipped one.
-- `R3Test.exe --ui-gate-only`: also drives the window in both languages and themes.
+- `R3Test.exe --store-faults-only`: also the file of pointer chains when it is locked, damaged, changed, of another game or full.
+- `R3Test.exe --ui-gate-only`: also drives the window in both languages and themes, and checks the names a screen reader gets and the order of the Tab key.

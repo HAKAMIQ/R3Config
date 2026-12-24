@@ -85,7 +85,7 @@ public sealed partial class MainVm : VmBase
         }
         catch (Exception ex)
         {
-            UiDlg.Error(ex.Message, UiText.GetText("Dialog.FailRestore"));
+            UiDlg.Error(FaultText.Of(ex), UiText.GetText("Dialog.FailRestore"));
             Log(UiText.Fmt("Msg.RestoreFailed", ex.Message));
         }
         finally
@@ -230,7 +230,7 @@ public sealed partial class MainVm : VmBase
         }
         catch (Exception ex)
         {
-            UiDlg.Error(ex.Message, UiText.GetText("Dialog.FailRebuildCat"));
+            UiDlg.Error(FaultText.Of(ex), UiText.GetText("Dialog.FailRebuildCat"));
             Log(UiText.Fmt("Msg.CatRebuildFailed", ex.Message));
         }
         finally
@@ -271,7 +271,7 @@ public sealed partial class MainVm : VmBase
         }
         catch (Exception ex)
         {
-            UiDlg.Error(ex.Message, UiText.GetText("Dialog.FailExportCat"));
+            UiDlg.Error(FaultText.Of(ex), UiText.GetText("Dialog.FailExportCat"));
             Log(UiText.Fmt("Msg.CatExportFailed", ex.Message));
         }
     }

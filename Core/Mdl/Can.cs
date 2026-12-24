@@ -324,7 +324,11 @@ public sealed record VldRes(
 public sealed record HCanStor(
     string Identity,
     string Name,
-    HCanDrft Draft);
+    HCanDrft Draft)
+{
+    // What a screen reader says for the row.
+    public override string ToString() => Name;
+}
 
 public sealed record SaveRes(
     string Path,

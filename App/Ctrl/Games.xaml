@@ -67,7 +67,7 @@
             <Setter Property="FlowDirection"
                     Value="{DynamicResource App.TextFlowDirection}" />
             <Setter Property="TextAlignment"
-                    Value="{DynamicResource App.TextAlignment}" />
+                    Value="Center" />
             <Setter Property="HorizontalAlignment"
                     Value="Stretch" />
         </Style>
@@ -209,6 +209,7 @@
 
                 <ListBox x:Name="GamesList"
                          AutomationProperties.AutomationId="Game.List"
+                         AutomationProperties.Name="{lang:TextExt Key=Games.Title}"
                          ItemsSource="{Binding GameList.Games}"
                          SelectedItem="{Binding GameList.SelGame, Mode=TwoWay}"
                          IsEnabled="{Binding CanSelectGame}"

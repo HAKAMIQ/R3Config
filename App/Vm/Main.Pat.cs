@@ -136,7 +136,7 @@ public sealed partial class MainVm : VmBase
         }
         catch (Exception ex)
         {
-            UiDlg.Error(ex.Message, UiText.GetText("Dialog.FailPatchApply"));
+            UiDlg.Error(FaultText.Of(ex), UiText.GetText("Dialog.FailPatchApply"));
             Log(UiText.Fmt("Msg.PatchApplyFailed", ex.Message));
         }
         finally
@@ -217,7 +217,7 @@ public sealed partial class MainVm : VmBase
         }
         catch (Exception ex)
         {
-            UiDlg.Error(ex.Message, UiText.GetText("Dialog.FailPatchApply"));
+            UiDlg.Error(FaultText.Of(ex), UiText.GetText("Dialog.FailPatchApply"));
             Log(UiText.Fmt("Msg.PatchApplyFailed", ex.Message));
         }
         finally
@@ -269,7 +269,7 @@ public sealed partial class MainVm : VmBase
         }
         catch (Exception ex)
         {
-            UiDlg.Error(ex.Message, UiText.GetText("Patch.Artemis.RemoveSelected"));
+            UiDlg.Error(FaultText.Of(ex), UiText.GetText("Patch.Artemis.RemoveSelected"));
         }
         finally
         {

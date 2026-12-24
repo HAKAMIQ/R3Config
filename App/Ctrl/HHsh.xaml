@@ -217,6 +217,7 @@
                                                Converter={StaticResource BoolToVisibilityConverter}}">
 
                     <ListBox ItemsSource="{Binding HCanary.Hashes}"
+                             AutomationProperties.Name="{lang:TextExt Key=HCanary.Hash.List}"
                              SelectedItem="{Binding HCanary.SelHash}"
                              Margin="0,8,0,0"
                              MaxHeight="160"

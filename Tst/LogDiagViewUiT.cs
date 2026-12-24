@@ -386,6 +386,7 @@ internal static class LogDiagViewUiT
         }
         finally
         {
+            R3Config.Tests.WindowA11y.Look(host);
             host.Close();
         }
 

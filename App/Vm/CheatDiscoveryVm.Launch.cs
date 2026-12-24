@@ -68,7 +68,38 @@ internal sealed partial class CheatDiscoveryVm
         }
     }
 
-    public bool ShowLauncher => _host is not null && !Connected;
+    // The launcher stays on screen once the window has a host. It used to vanish
+    // as soon as a game was seen, which read as "this window cannot start a
+    // game" to the user. Now it is shown disabled and LaunchHint says why.
+    public bool ShowLauncher => _host is not null;
+
+    // Why the launch button cannot be pressed, in the user's own terms. Empty
+    // while it can be pressed: the button is then its own answer.
+    public string LaunchHint
+    {
+        get
+        {
+            if (_host is null || CanLaunch())
+            {
+                return string.Empty;
+            }
+
+            var reason = Busy ? "Busy"
+                : SelectedGame is null ? "NoGame"
+                : GameState switch
+                {
+                    DiscoveryGameState.Running or DiscoveryGameState.Other or DiscoveryGameState.Mismatch => "GameRunning",
+                    DiscoveryGameState.EmulatorOpen => "EmulatorOpen",
+                    DiscoveryGameState.Loading or DiscoveryGameState.Slow => "Starting",
+                    DiscoveryGameState.NoPath => "NoPath",
+                    DiscoveryGameState.Scanning => "Scanning",
+                    DiscoveryGameState.NoGames => "NoGames",
+                    DiscoveryGameState.IpcOff => "IpcOff",
+                    _ => "Unavailable"
+                };
+            return Get("Launch.Hint." + reason);
+        }
+    }
 
     // Like the main window: the choice is fixed while RPCS3 runs.
     public bool CanChooseGame =>
@@ -148,7 +179,11 @@ internal sealed partial class CheatDiscoveryVm
             {
                 (_startedSeen, _startedRan) = (false, false);
                 _started = new StartedGame(game.Serial, game.Title, result.ProcessId, Clock.GetTimestamp());
-                _watchBoot = result.WatchPort > 0 ? (result.ProcessId, result.WatchPort) : null;
+                if (_live is not null)
+                {
+                    _live.Keep.Watch = result.WatchPort > 0 ? new WatchBoot(result.ProcessId, result.WatchPort, DateTime.UtcNow) : null;
+                }
+
                 Status = Get("FieldSetup");
             }
             else
@@ -218,6 +253,7 @@ internal sealed partial class CheatDiscoveryVm
         OnChange(nameof(GameStatus));
         OnChange(nameof(SelectedGame));
         OnChange(nameof(ShowLauncher));
+        OnChange(nameof(LaunchHint));
         OnChange(nameof(CanChooseGame));
         LaunchCmd.RaiseCan();
         ConnectCmd.RaiseCan();

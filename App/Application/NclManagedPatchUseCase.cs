@@ -11,7 +11,11 @@ public enum NclManagedPatchPreviewCode
     ConversionRejected,
     GeneratedPatchRejected,
     PlanRejected,
-    ManagedPreparationRejected
+    ManagedPreparationRejected,
+
+    // The game's managed file already holds a patch of this name with other
+    // content, mostly the same code from the Artemis list.
+    AlreadyInManagedFile
 }
 
 public enum NclManagedPatchInspectionCode
@@ -29,7 +33,11 @@ public enum NclManagedPatchInspectionCode
 // reads; Value is the canonical raw source value that is substituted.
 public sealed record NclManagedPatchOptionChoice(
     string Value,
-    string Label);
+    string Label)
+{
+    // A screen reader reads the row by this text.
+    public override string ToString() => Label;
+}
 
 public sealed record NclManagedPatchOptionSet(
     int PlaceholderId,
@@ -49,6 +57,9 @@ public sealed record NclManagedPatchCheatChoice(
     NclVerifyStat? ExternalStatus = null,
     bool ExternalCanConvert = true)
 {
+    // A screen reader reads the row by this text.
+    public override string ToString() => Display;
+
     // Index is the internal parsed-cheat index and is never shown: leaking it
     // beside the name reads as a version or a code, and under RTL it lands on
     // the wrong side of the title. A cheat is listed under its own name, and
@@ -811,7 +822,9 @@ public sealed class NclManagedPatchUseCase(
         if (!prepared.IsOk)
         {
             return Failure(
-                NclManagedPatchPreviewCode.ManagedPreparationRejected,
+                prepared.IsNameTaken
+                    ? NclManagedPatchPreviewCode.AlreadyInManagedFile
+                    : NclManagedPatchPreviewCode.ManagedPreparationRejected,
                 prepared.Error ??
                 prepared.Message,
                 conversion,

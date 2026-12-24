@@ -33,6 +33,30 @@
                 Value="None" />
     </Style>
 
+    <!-- The four section names of the advanced tools. They are not settings
+         rows: each one names a whole workspace, so it is centred on its row and
+         carries a heavier weight than a label. Centring is the owner's call
+         (2026-12-24): the icon sat hard against the reading edge with the name
+         beside it and the rest of the row empty, which read as ragged rather
+         than deliberate. AdvLocalizedRowTitleText cannot be reused because it
+         is shared with the settings rows, which stay on the reading edge. -->
+    <Style x:Key="AdvNavSectionTitleText"
+           TargetType="{x:Type TextBlock}"
+           BasedOn="{StaticResource R3SettingsRowTitleText}">
+        <Setter Property="FlowDirection"
+                Value="{DynamicResource App.TextFlowDirection}" />
+        <Setter Property="TextAlignment"
+                Value="Center" />
+        <Setter Property="HorizontalAlignment"
+                Value="Center" />
+        <Setter Property="FontWeight"
+                Value="SemiBold" />
+        <Setter Property="TextWrapping"
+                Value="NoWrap" />
+        <Setter Property="TextTrimming"
+                Value="CharacterEllipsis" />
+    </Style>
+
     <Style x:Key="AdvLocalizedDescriptionText"
            TargetType="{x:Type TextBlock}"
            BasedOn="{StaticResource R3SettingsRowDescriptionText}">
@@ -69,7 +93,7 @@
         <Setter Property="FlowDirection"
                 Value="{DynamicResource App.TextFlowDirection}" />
         <Setter Property="TextAlignment"
-                Value="{DynamicResource App.TextAlignment}" />
+                Value="Center" />
         <Setter Property="HorizontalAlignment"
                 Value="Stretch" />
         <Setter Property="TextWrapping"

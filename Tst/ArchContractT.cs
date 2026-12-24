@@ -128,15 +128,22 @@ internal static class ArchContractT
             Types().That().ResideInAssembly(CoreAssembly)
                 .Should().NotDependOnAnyTypesThat().ResideInAssembly(AppAssembly));
         Rule(
-            "Core isolation: Core types depend on no WPF, WPF-UI or file-dialog type",
+            "Core isolation: Core types depend on no WPF, WPF-UI, HkDesignSystem or file-dialog type",
             Types().That().ResideInAssembly(CoreAssembly)
                 .Should().NotDependOnAnyTypesThat().HaveFullNameMatching(
-                    @"^(System\.Windows\.|Wpf\.Ui\.|Microsoft\.Win32\.(Open|Save)FileDialog)"));
+                    @"^(System\.Windows\.|Wpf\.Ui\.|HkDesignSystem\.|Microsoft\.Win32\.(Open|Save)FileDialog)"));
         Rule(
             "Application boundary: no View, ViewModel, Lang, Theme or WPF dependency",
             Types().That().ResideInNamespaceMatching(@"^R3Config\.Application(\..+)?$")
                 .Should().NotDependOnAnyTypesThat().HaveFullNameMatching(
-                    @"^(R3Config\.(Vm|View|Ctrl|Lang|Thm|Layout)\.|System\.Windows\.|Wpf\.Ui\.)"));
+                    @"^(R3Config\.(Vm|View|Ctrl|Lang|Thm|Layout)\.|System\.Windows\.|Wpf\.Ui\.|HkDesignSystem\.)"));
+        // No App type may depend on the closed-source design system at all: it
+        // was removed from main on 2026-12-24 so a clone builds from nuget.org.
+        // XAML-only use leaves no IL trace; DesignSystemContractT covers that.
+        Rule(
+            "Design system: no App type uses HkDesignSystem",
+            Types().That().ResideInAssembly(AppAssembly)
+                .Should().NotDependOnAnyTypesThat().HaveFullNameMatching(@"^HkDesignSystem\."));
         Rule(
             "ViewModel/View: no direct RPCS3 writer, guard or file-stream writer",
             Types().That().ResideInNamespaceMatching(@"^R3Config\.(Vm|View|Ctrl)(\..+)?$")

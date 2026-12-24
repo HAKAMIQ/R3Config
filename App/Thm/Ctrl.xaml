@@ -1392,6 +1392,15 @@
         </Setter>
     </Style>
 
+    <!-- Every ItemsControl of the program only lays out rows. WPF makes an
+         ItemsControl a Tab stop by default, an unnamed stop a screen
+         reader cannot announce; the buttons and Details toggles inside
+         stay reachable. -->
+    <Style TargetType="{x:Type ItemsControl}">
+        <Setter Property="Focusable"
+                Value="False" />
+    </Style>
+
     <Style TargetType="{x:Type ListBox}">
         <Setter Property="Background"
                 Value="Transparent" />
