@@ -5,7 +5,6 @@
 ### Added
 
 * Play Game: a button in the main window starts the selected game directly, without the RPCS3 window (an RPCS3 without the `--no-gui` option shows its window). After settings, patches, cheats or a game setup were applied, R3Config asks whether to start the game now.
-* Cheat Discovery: a window that searches the running game's memory for values you change, looks for the instruction that writes them and, when one clearly leads, shows a draft patch. It is experimental and does not find the instruction in every game. It also works for games without ready-made cheats. It only reads: the draft is not written to RPCS3 and not enabled. Closing the window keeps the search while the same game runs, and pointer paths are saved for each game version so that a later start can confirm them.
 * Advanced tools: buttons for catalog information and catalog export.
 * H-Canary targets: "Use This Game" adds the selected game again after it was removed.
 * Screen readers announce status changes in the status bar, game setup, Runtime diagnostics, recommendation updates, Canary import, NCL import and H-Canary.
@@ -24,9 +23,6 @@
 * Log diagnostics: a documented RPCS3 issue is suggested only when it names the same game or its exact log text matches, and only for the builds it affects. Ordinary offline network messages no longer point to the RPCN issue #19262. A text that only says "access violation" or "verification failed" is a similar report at most.
 * Log diagnostics: the fixes of RPCS3 issues #19262 (build 19795) and #19483 (build 19989) are recorded.
 * The version of an RPCS3 that was built locally is read from its log. It is never taken for an official build.
-* Cheat Discovery: the pointer search needs far less memory (at most 20 MiB instead of about 290 MiB beside the searched memory, measured on one real game) and takes a fifth to a third of the time.
-* Cheat Discovery learns from two typed numbers whether a value falls or rises; before, only the Decreased and Increased searches counted.
-* Cheat Discovery says when only some of the places that hold the value were analysed, and when the pointer search stopped at a limit.
 * Log diagnostics: a log with more than 500 different events no longer hides a crash that comes after them, and the report says when events are missing instead of claiming that there are no problems.
 * Recommendation updates: the change log title shows how many entries exist when the table shows only the newest 400.
 * Build-dependent settings check the installed RPCS3 build again when they are written, so an RPCS3 that was replaced after the analysis is refused.
