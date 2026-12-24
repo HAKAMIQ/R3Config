@@ -136,7 +136,7 @@
                                 Padding="{StaticResource Button.Padding.Compact}"
                                 Margin="0,5,8,5"
                                 Style="{StaticResource FluentButton.Toolbar}"
-                                Content="{lang:TextExt Key=Discovery.Title}"
+                                Content="{lang:TextExt Key=Discovery.TitleExperimental}"
                                 ToolTip="{lang:TextExt Key=Discovery.OpenTip}"
                                 ToolTipService.Placement="Bottom"
                                 AutomationProperties.AutomationId="App.DiscoveryButton"

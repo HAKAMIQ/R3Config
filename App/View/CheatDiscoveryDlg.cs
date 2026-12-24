@@ -22,7 +22,9 @@ internal sealed class CheatDiscoveryDlg : Window
     {
         _vm = vm;
         Owner = owner;
-        Title = Get("Title");
+        // The tag is in the title too, so the task bar and the window list say
+        // it as plainly as the badge inside does (owner, 2026-12-24).
+        Title = Get("TitleExperimental");
         Width = 700;
         Height = 690;
         MinWidth = 520;
@@ -43,6 +45,7 @@ internal sealed class CheatDiscoveryDlg : Window
         // decision and the words come only when they are asked for (owner,
         // 2026-12-24: fewer words on screen, the detail in the button).
         var panel = new StackPanel { Margin = new Thickness(20) };
+        panel.Children.Add(ExperimentalBadge());
         panel.Children.Add(Bound(nameof(CheatDiscoveryVm.SourceTitle)));
         panel.Children.Add(Card("Step.Game", GameStep()));
         panel.Children.Add(Card("Step.Search", SearchStep(), SearchHelp()));
@@ -190,6 +193,64 @@ internal sealed class CheatDiscoveryDlg : Window
         panel.Children.Add(hint);
         ShowWhen(panel, nameof(CheatDiscoveryVm.ShowLauncher), true);
         return panel;
+    }
+
+    // The window says what it is before it says anything else: this feature is
+    // still being tested, so the user is told plainly rather than finding out
+    // from a search that returns nothing (owner, 2026-12-24). One warning tag
+    // and one sentence, on the warning surface the rest of the program already
+    // uses for the same purpose.
+    private static Border ExperimentalBadge()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+
+        var glyph = new TextBlock
+        {
+            Text = "\uE7BA",
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0)
+        };
+        glyph.SetResourceReference(StyleProperty, "IconGlyphText");
+        glyph.SetResourceReference(ForegroundProperty, "Status.Warning");
+        row.Children.Add(glyph);
+
+        var tag = new TextBlock
+        {
+            Text = Get("Experimental"),
+            VerticalAlignment = VerticalAlignment.Center,
+            FontWeight = FontWeights.SemiBold
+        };
+        tag.SetResourceReference(StyleProperty, "Type.BodyStrong");
+        tag.SetResourceReference(ForegroundProperty, "Status.Warning");
+        row.Children.Add(tag);
+
+        var note = new TextBlock
+        {
+            Text = Get("ExperimentalNote"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 4, 0, 0)
+        };
+        note.SetResourceReference(StyleProperty, "Type.Caption");
+
+        var inside = new StackPanel();
+        inside.Children.Add(row);
+        inside.Children.Add(note);
+
+        var badge = new Border
+        {
+            Child = inside,
+            Padding = new Thickness(12, 8, 12, 8),
+            CornerRadius = new CornerRadius(4),
+            Margin = new Thickness(0, 0, 0, 4)
+        };
+        badge.SetResourceReference(Border.BackgroundProperty, "Status.WarningSurface");
+
+        // One accessible name for the whole badge, so a screen reader reads the
+        // tag and the sentence as a single announcement instead of two stray
+        // fragments ahead of the first step.
+        AutomationProperties.SetName(badge, Get("Experimental") + ". " + Get("ExperimentalNote"));
+        AutomationProperties.SetAutomationId(badge, "Discovery.Experimental");
+        return badge;
     }
 
     // A titled card around one step. The title carries the step's accessible
