@@ -4,41 +4,33 @@ R3Config is a free, open-source Windows companion for RPCS3: per-game settings r
 
 برنامج R3Config مجاني ومفتوح المصدر لنظام Windows، يساعد مستخدمي RPCS3 في مراجعة إعدادات كل لعبة وتوصياتها، وإدارة باتشات Game / Canary / Artemis، وفحص التوافق، مع التحقق والنسخ الاحتياطي قبل أي تعديل.
 
-## Download · التحميل
+**[Download · التحميل](https://github.com/HAKAMIQ/R3Config/releases/latest)** — extract the portable ZIP anywhere and run `R3Config.exe`. No installation.
 
-**[Latest release](https://github.com/HAKAMIQ/R3Config/releases/latest)**: extract the portable ZIP anywhere and run `R3Config.exe`. No installation is needed.
+**[Guides · الأدلة](https://github.com/HAKAMIQ/R3Config/wiki)** — installation, a quick start, every tab, and troubleshooting, in English and Arabic.
 
 ## How to use · طريقة الاستخدام
 
-1. Click **Browse**, select your RPCS3 folder, then click **Analyze RPCS3 data**.
+1. Close RPCS3. Click **Browse**, pick `rpcs3.exe` itself, then click **Analyze RPCS3 data**.
 2. Pick a game, review the recommendations, and apply the settings or patches you want.
-3. Launch the game from RPCS3. R3Config cannot be used while RPCS3 is running.
-4. Close RPCS3.
-5. Go back to R3Config and click **Analyze RPCS3 data** again. This reads what RPCS3 recorded during the run, such as the game's PPU hash and any new crash in its log, so hash-matched patches and diagnostics are up to date.
+3. Click **Play Game** on the game's card. It starts the selected game without the RPCS3 window, with your changes applied.
+4. Close RPCS3, then click **Analyze RPCS3 data** again. This reads what RPCS3 recorded during the run, such as the game's PPU hash and any new crash in its log, so hash-matched patches and diagnostics are up to date.
 
-1. اضغط «استعراض» وحدد مجلد RPCS3، ثم اضغط «تحليل بيانات RPCS3».
+1. أغلق RPCS3. اضغط «استعراض» واختر ملف `rpcs3.exe` نفسه، ثم اضغط «تحليل بيانات RPCS3».
 2. اختر اللعبة وراجع التوصيات، وطبّق الإعدادات أو الباتشات المطلوبة.
-3. شغّل اللعبة من RPCS3، ولا يمكن استخدام R3Config أثناء تشغيل المحاكي.
-4. أغلق المحاكي.
-5. ارجع واضغط «تحليل بيانات RPCS3» من جديد؛ فإعادة التحليل تقرأ ما سجّله RPCS3 أثناء التشغيل، مثل بصمة PPU للعبة وأي تعطل جديد في السجل، حتى تُطابَق الباتشات بالبصمة وتظهر التشخيصات المحدّثة.
+3. اضغط «تشغيل اللعبة» في بطاقة اللعبة؛ فتعمل اللعبة المحددة من دون نافذة RPCS3 وبالتعديلات المطبقة.
+4. أغلق RPCS3 ثم اضغط «تحليل بيانات RPCS3» من جديد؛ فإعادة التحليل تقرأ ما سجّله RPCS3 أثناء التشغيل، مثل بصمة PPU للعبة وأي تعطل جديد في السجل، حتى تُطابَق الباتشات بالبصمة وتظهر التشخيصات المحدّثة.
 
-## Requirements
+## Requirements · المتطلبات
 
-- Windows 10 or 11 (x64) and a local RPCS3 installation.
-- The package is self-contained and includes the .NET runtime, so you do not need to install .NET.
-- The ZIP's SHA-256 is published on its release page on GitHub Releases, in the release notes and as an attached file named after the ZIP plus .sha256 (for example, R3Config-1.0.0-win-x64-portable.zip.sha256).
-- The package is not code-signed. If SmartScreen appears, verify the ZIP with its published SHA-256, then choose **More info** and **Run anyway**.
+Windows 10 or 11 (x64) and a local RPCS3 installation. The package is self-contained and includes the .NET runtime, so you do not need to install .NET. It is not code-signed: if SmartScreen appears, verify the ZIP against the SHA-256 published on its release page, then choose **More info** and **Run anyway**.
 
-- نظام Windows 10 أو 11 (x64) مع نسخة RPCS3 مثبتة على الجهاز.
-- الحزمة مستقلة (self-contained) وتتضمن بيئة تشغيل Microsoft .NET، فلا حاجة لتثبيتها بشكل منفصل.
-- بصمة SHA-256 لملف ZIP منشورة في صفحة الإصدار على GitHub Releases، ضمن ملاحظات الإصدار وفي ملف مرفق يحمل اسم ملف ZIP مع الامتداد sha256 (مثال: R3Config-1.0.0-win-x64-portable.zip.sha256).
-- الحزمة غير موقّعة رقمياً؛ إذا ظهر تحذير SmartScreen فتحقق من بصمة SHA-256 أولاً، ثم اختر **More info** ثم **Run anyway**.
+نظام Windows 10 أو 11 (x64) مع نسخة RPCS3 مثبتة على الجهاز. الحزمة مستقلة وتتضمن بيئة تشغيل Microsoft .NET، فلا حاجة لتثبيتها بشكل منفصل. وهي غير موقّعة رقمياً؛ إذا ظهر تحذير SmartScreen فتحقق من بصمة SHA-256 المنشورة في صفحة الإصدار، ثم اختر **More info** ثم **Run anyway**.
 
-## Safety
+## Safety · الأمان
 
-- Game files and the official patch.yml are never modified.
-- Patches are applied only after you select them and the serial, version, and executable hash match.
-- Existing files are backed up before every write and can be restored.
+Game files and the official patch.yml are never modified. A patch is applied only after you select it and the serial, version, and executable hash match. Existing files are backed up before every write and can be restored.
+
+لا تُعدَّل ملفات الألعاب ولا ملف patch.yml الرسمي. ولا يُطبَّق أي باتش إلا بعد اختيارك له ومطابقة الرقم التسلسلي والإصدار وبصمة الملف التنفيذي. وتُؤخذ نسخة احتياطية قبل كل كتابة ويمكن استعادتها.
 
 ## Build
 
