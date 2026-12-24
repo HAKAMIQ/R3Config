@@ -23,8 +23,9 @@ public partial class MainWin : Window
         var live = DiscoveryLive.Create();
         var discovery = new RelayCmd(() =>
             new CheatDiscoveryDlg(this, new CheatDiscoveryVm(live, _vm.CreateDiscoveryLaunchHost())).ShowDialog());
+        // The title-bar button was removed on 2026-12-24 (owner): the key press is
+        // now the only way in, and it is not advertised anywhere a user would read.
         InputBindings.Add(new KeyBinding(discovery, Key.F8, ModifierKeys.Control | ModifierKeys.Shift));
-        DiscoveryButton.Command = discovery;
 
         ThemeToggle.IsChecked = IsDarkTheme();
 

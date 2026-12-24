@@ -123,26 +123,17 @@
                             Background="Transparent"
                             IsHitTestVisible="False" />
 
-                    <StackPanel Grid.Column="1"
-                                Orientation="Horizontal"
-                                HorizontalAlignment="Right"
-                                Panel.ZIndex="20">
-                        <!-- Play is not here: starting a game belongs to the selected
-                             game, so it sits in its identity card (Ctrl/GameIdentityTemplate.xaml),
-                             by the owner's decision of 2026-12-23. Cheat discovery stays
-                             in the chrome because it opens a tool window, not a game. -->
-                        <Button x:Name="DiscoveryButton"
-                                Height="30"
-                                Padding="{StaticResource Button.Padding.Compact}"
-                                Margin="0,5,8,5"
-                                Style="{StaticResource FluentButton.Toolbar}"
-                                Content="{lang:TextExt Key=Discovery.TitleExperimental}"
-                                ToolTip="{lang:TextExt Key=Discovery.OpenTip}"
-                                ToolTipService.Placement="Bottom"
-                                AutomationProperties.AutomationId="App.DiscoveryButton"
-                                VerticalAlignment="Center"
-                                shell:WindowChrome.IsHitTestVisibleInChrome="True" />
-                    </StackPanel>
+                    <!-- Column 1 is deliberately empty. Play is not here: starting a
+                         game belongs to the selected game, so it sits in its identity
+                         card (Ctrl/GameIdentityTemplate.xaml), by the owner's decision
+                         of 2026-12-23. Cheat discovery had a button here until
+                         2026-12-24, when the owner turned it off: RPCS3's own Cheat
+                         Manager already searches memory, filters results, follows
+                         pointer chains and writes values, so offering a second, weaker
+                         door to the same thing misleads the person using it. The window
+                         and its code are untouched and still open on Ctrl+Shift+F8,
+                         which is not advertised, so the feature can be judged before a
+                         decision is made about its future. -->
 
                     <Button Grid.Column="2"
                             Height="30"

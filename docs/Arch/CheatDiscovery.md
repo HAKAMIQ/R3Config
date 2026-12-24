@@ -2,7 +2,7 @@
 
 Cheat discovery is a research tool. It finds where a game keeps a value by comparing snapshots of guest memory, and it can turn complete evidence into an NCL or YAML *preview*. It writes no memory, no patch file and no RPCS3 configuration. It is separate from the Official, Canary, Artemis/NCL and H-Canary patch sources and never feeds them.
 
-Status: the window is in every build since 2026-12-19 (button in the title bar, or Ctrl+Shift+F8). `PortPub.ps1` publishes the read-only helper beside the program, and `PortChk.ps1` requires it. Reading a game's static data was checked on one real game. The memory map and the sweep over dynamic memory are tested against synthetic games only.
+Status: the window is in every build since 2026-12-19. Its title-bar button was removed on 2026-12-24 by the owner, because RPCS3 ships a Cheat Manager that already searches memory, filters results, follows pointer chains and writes values; Ctrl+Shift+F8 is now the only way in and is not advertised to users. `PortPub.ps1` publishes the read-only helper beside the program, and `PortChk.ps1` requires it. Reading a game's static data was checked on one real game. The memory map and the sweep over dynamic memory are tested against synthetic games only.
 
 ## Parts
 

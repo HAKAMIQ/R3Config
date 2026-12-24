@@ -332,12 +332,17 @@ internal static class GameLaunchT
 
         // Play sits in the game identity card, not in the shell header: the owner
         // asked why a game button floated above the whole window (2026-12-23), so
-        // it moved next to the game it starts. Discovery stays in the shell.
+        // it moved next to the game it starts.
+        //
+        // Discovery has no button at all since 2026-12-24, when the owner turned it
+        // off because RPCS3's own Cheat Manager already does the search it offered.
+        // The window still exists and still opens on Ctrl+Shift+F8; what this guards
+        // is that no advertised door to it comes back without that being decided.
         var repo = FindRepo();
         var window = File.ReadAllText(Path.Combine(repo, "App", "Main.xaml"));
         var card = File.ReadAllText(Path.Combine(repo, "App", "Ctrl", "GameIdentityTemplate.xaml"));
-        Assert(card.Contains("{Binding PlayCmd}", StringComparison.Ordinal) && window.Contains("App.DiscoveryButton", StringComparison.Ordinal),
-            "Play belongs to the game card and discovery to the main window.");
+        Assert(card.Contains("{Binding PlayCmd}", StringComparison.Ordinal) && !window.Contains("App.DiscoveryButton", StringComparison.Ordinal),
+            "Play belongs to the game card and the main window offers no discovery button.");
     }
 
     private static void DiscoveryHostUsesTheSameChecks(string root)
