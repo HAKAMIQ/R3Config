@@ -90,6 +90,10 @@ public static partial class OutOfProcessUiT
                 main = AutomationElement.FromHandle(process.MainWindowHandle);
             }
 
+            // Nothing is chosen yet: the centred empty state, which is what a
+            // reader sees the first time the program opens.
+            DocShot(process.MainWindowHandle, language, "01-empty");
+
             var selectedPath = Find(main, "App.Rpcs3Path", 10);
             ((ValuePattern)selectedPath.GetCurrentPattern(ValuePattern.Pattern)).SetValue(env.Install.ExePath);
             selectedPath = Find(AutomationElement.FromHandle(process.MainWindowHandle), "App.Rpcs3Path", 5);
@@ -107,9 +111,14 @@ public static partial class OutOfProcessUiT
             if (!TextOf(list).Contains(game.Serial, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"Detected game serial was not exposed by UIA. ListText={TextOf(list)}");
 
+            // The game is detected and selected: its identity card, the Play
+            // button that 1.0.0 added to it, and the recommended settings.
+            DocShot(process.MainWindowHandle, language, "02-game");
+
             var settingsTab = Find(main, "Settings.Tab", 10);
             Select(settingsTab);
             main = AutomationElement.FromHandle(process.MainWindowHandle);
+            DocShot(process.MainWindowHandle, language, "03-settings");
             var settings = Find(main, "Settings.Scroll", 10);
             var settingsBoxes = settings.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox)).Cast<AutomationElement>().Where(item => item.Current.IsEnabled).ToArray();
             if (settingsBoxes.Length == 0) throw new InvalidOperationException("No actionable setting checkbox was exposed by UIA.");
@@ -133,10 +142,12 @@ public static partial class OutOfProcessUiT
             Select(officialTab);
             main = AutomationElement.FromHandle(process.MainWindowHandle);
             var officialList = Find(main, "Patches.OfficialScroll", 10);
+            DocShot(process.MainWindowHandle, language, "04-patches");
             Toggle(WaitDescendant(officialList, ControlType.CheckBox, 10));
             var canaryTab = Find(main, "Canary.Tab", 10);
             Select(canaryTab);
             main = AutomationElement.FromHandle(process.MainWindowHandle);
+            DocShot(process.MainWindowHandle, language, "05-canary");
             var canaryList = Find(main, "Patches.CanaryScroll", 10);
             var canaryBox = WaitDescendant(canaryList, ControlType.CheckBox, 10);
             if (!canaryBox.Current.IsEnabled)
@@ -163,6 +174,7 @@ public static partial class OutOfProcessUiT
             Verify(env, game, canary, officialPath, officialBytes, officialSha, importedPath, importedBefore);
             if (BackupFiles(env.Install).Length != backupCount) throw new InvalidOperationException("A no-op revisit created another backup.");
             VerifyPatchPresentation(process, language);
+            DocShotExtras(process, language);
             VerifyKeyboardFocus(process);
             VerifyNclDialogKeyboard(process, language);
             Console.WriteLine($"Interactive UI Automation results ({language}): Settings=[{settingsResult}] Canary=[{canaryResult}]");
@@ -223,6 +235,9 @@ public static partial class OutOfProcessUiT
         Invoke(button);
         var confirm = WaitElement(process.Id, "Dialog.Confirm", 15);
         var confirmWindow = confirm.Current.NativeWindowHandle;
+        // What the program says before it writes anything: the summary of the
+        // exact change, waiting for a yes.
+        DocShot(new IntPtr(confirmWindow), language, $"06-confirm-{tabId.Split('.')[0].ToLowerInvariant()}");
         if (TextOf(confirm).Length < 20)
             throw new InvalidOperationException($"{buttonId} confirmation did not expose its summary. DialogText={TextOf(confirm)}");
         Invoke(Find(confirm, "Dialog.ConfirmYes", 5));
@@ -364,6 +379,11 @@ public static partial class OutOfProcessUiT
         {
             WindowCapture.SavePng(window, Path.Combine(shots, $"real-{tag}-Artemis-Hover.png"));
         }
+
+        // An Artemis code that an official Canary patch already covers: the row
+        // stays visible, labelled and blocked, and says why when hovered. This
+        // is the picture the explainer uses for "it checks before it applies".
+        DocShot(window, language, "09-artemis-blocked");
 
         if (tip is null)
             throw new InvalidOperationException("Hovering the Canary-equivalent Artemis row did not show its Canary explanation.");
