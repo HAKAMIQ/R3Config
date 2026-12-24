@@ -9,7 +9,9 @@ R3Config 1.0.0 is free and open source under the GNU General Public License v3 o
 - Local and offline RPCS3 companion for Windows x64.
 - Arabic and English interface.
 - Game detection and per-game configuration review.
+- Start the selected game from R3Config, and a prompt to start it right after settings, patches or cheats were applied.
 - Support for Game, Canary, and Artemis patches.
+- Cheat Discovery (experimental): searches a running game's memory for a value you change and drafts a patch when one instruction clearly leads. It only reads, and nothing is written to RPCS3 until you choose to.
 - Compatibility checks using serial, version, and executable hash.
 - Backup and rollback before writing configuration or patch files.
 - Validation of affected YAML files before changes are committed.
